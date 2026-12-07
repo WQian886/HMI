@@ -16,11 +16,16 @@ param(
     [switch]$Clean   # 先删 out/ 强制重 configure
 )
 
-# ====== 路径(改成你机器上的实际路径) ======
-$CMake     = 'D:\Program Files\Microsoft Visual Studio\18\Community\Common7\IDE\CommonExtensions\Microsoft\CMake\CMake\bin\cmake.exe'
-$NinjaExe  = 'D:\Program Files\Microsoft Visual Studio\18\Community\Common7\IDE\CommonExtensions\Microsoft\CMake\Ninja\ninja.exe'
-$Vcvars    = 'D:\Program Files\Microsoft Visual Studio\18\Community\VC\Auxiliary\Build\vcvars64.bat'
-$QtDir     = 'D:\Qt\6.8.3\msvc2022_64'
+# ====== 路径(统一由 scripts\toolchain.ps1 解析) ======
+#   2026-11-12 起不再在这里抄死路径 —— 这四个路径原先被逐字抄了 4 遍。
+#   解析顺序(见 scripts\toolchain.ps1 头注释):
+#     显式覆盖(HMI_CMAKE / HMI_NINJA / HMI_VCVARS / HMI_QTDIR)
+#       → PATH → vswhere → 本机兜底 → 都找不到就报错退出。
+. (Join-Path $PSScriptRoot 'scripts\toolchain.ps1')
+$CMake     = $toolchain.CMake
+$NinjaExe  = $toolchain.Ninja
+$Vcvars    = $toolchain.Vcvars
+$QtDir     = $toolchain.QtDir
 
 $RepoRoot  = $PSScriptRoot
 $HmiDir    = Join-Path $RepoRoot 'hmi'
@@ -29,7 +34,7 @@ $BuildDir  = Join-Path $HmiDir 'out\build\debug'
 # ====== 1. 文件存在检查 ======
 Write-Host '[1/6] Checking toolchain ...' -ForegroundColor Cyan
 $missing = @()
-foreach ($p in @($CMake, $NinjaExe, $Vcvars)) {
+foreach ($p in @($CMake, $NinjaExe, $Vcvars, $QtDir)) {
     if (-not (Test-Path $p)) { $missing += $p }
 }
 if ($missing.Count -gt 0) {
@@ -43,25 +48,17 @@ Write-Host ('    vcvars  = ' + $Vcvars) -ForegroundColor DarkGray
 
 # ====== 2. 拉 MSVC 环境 ======
 Write-Host '[2/6] Loading MSVC env via vcvars64 ...' -ForegroundColor Cyan
-# cmd 用 & (无条件顺序) 不用 && (依赖 vcvars 成功),避免 PowerShell 解析 && 报错
-$setOutput = cmd.exe /c ('"' + $Vcvars + '" >NUL & set')
-foreach ($line in ($setOutput -split "`r?`n")) {
-    if ($line -match '^([^=]+)=(.*)$') {
-        $name = $matches[1]
-        $val  = $matches[2]
-        if ($name -in @('PATH','INCLUDE','LIB','LIBPATH','VCToolsInstallDir','VCINSTALLDIR','WindowsSdkDir','WindowsSdkVerBinPath','UCRTVersion')) {
-            [System.Environment]::SetEnvironmentVariable($name, $val, 'Process')
-        }
-    }
+# ★ 灌 MSVC 环境:三个入口统一走 scripts\toolchain.ps1 的 Import-MsvcEnvironment ★
+#   (原先 build.ps1 只放行 9 个变量,build_tests.ps1 / package.ps1 却全量灌 —— 不一致;
+#    全量灌是那两个能跑通的做法,这里统一成它)
+if (-not (Import-MsvcEnvironment -Vcvars $Vcvars)) {
+    Write-Host '  [ERROR] vcvars64 ran but cl.exe not in PATH. Check vcvars path.' -ForegroundColor Red
+    exit 1
 }
 # ninja 路径加到 PATH 最前面
 $env:PATH = (Split-Path $NinjaExe) + ';' + $env:PATH
 
 $cl = Get-Command cl.exe -ErrorAction SilentlyContinue
-if (-not $cl) {
-    Write-Host '  [ERROR] vcvars64 ran but cl.exe not in PATH. Check vcvars path.' -ForegroundColor Red
-    exit 1
-}
 Write-Host ('    cl.exe  = ' + $cl.Source) -ForegroundColor DarkGray
 
 # ====== 3. 设 QTDIR ======

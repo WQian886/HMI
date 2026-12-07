@@ -1,3 +1,7 @@
+// ⚠ 【deprecated · 2026-11-12】本类已被 src/widgets/base/ControlBase.{h,cpp} 取代
+//   (ControlBase.h 写明「B.4 Binding 思路的简化版」)。
+//   仅 hmi.cpp:598-603 / 851-861 还在用,src/ 与 tests/ 零引用。
+//   ⇒ 新代码不要再用 Binding,一律走 ControlBase。留在这里只为旧调用点过渡。
 // 阶段 4.1:Binding 框架
 // 替 hmi.cpp 里手写的 if/else 分发;加新变量只需写一行 bind(...)
 //

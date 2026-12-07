@@ -16,32 +16,29 @@ param(
     [switch]$Clean
 )
 
-$CMake    = 'D:\Program Files\Microsoft Visual Studio\18\Community\Common7\IDE\CommonExtensions\Microsoft\CMake\CMake\bin\cmake.exe'
-$NinjaExe = 'D:\Program Files\Microsoft Visual Studio\18\Community\Common7\IDE\CommonExtensions\Microsoft\CMake\Ninja\ninja.exe'
-$Vcvars   = 'D:\Program Files\Microsoft Visual Studio\18\Community\VC\Auxiliary\Build\vcvars64.bat'
-$QtDir    = 'D:\Qt\6.8.3\msvc2022_64'
+# 路径统一由 scripts\toolchain.ps1 解析(原先这里抄死一遍,build.ps1 抄一遍,
+# package.ps1 再抄一遍 —— 改一次机器路径要改三处)
+. (Join-Path $PSScriptRoot 'scripts\toolchain.ps1')
+$CMake    = $toolchain.CMake
+$NinjaExe = $toolchain.Ninja
+$Vcvars   = $toolchain.Vcvars
+$QtDir    = $toolchain.QtDir
 
 $TestsDir = Join-Path $PSScriptRoot 'hmi\tests'
 $BuildDir = Join-Path $TestsDir 'build_ninja'
 
 Write-Host '[1/4] Loading MSVC env ...' -ForegroundColor Cyan
-$setOutput = cmd.exe /c ('"' + $Vcvars + '" >NUL & set')
-foreach ($line in ($setOutput -split "`r?`n")) {
-    if ($line -match '^([^=]+)=(.*)$') {
-        [System.Environment]::SetEnvironmentVariable($matches[1], $matches[2], 'Process')
-    }
+if (-not (Import-MsvcEnvironment -Vcvars $Vcvars)) {
+    Write-Host '  [ERROR] cl.exe not in PATH' -ForegroundColor Red; exit 1
 }
 $env:PATH  = (Split-Path $NinjaExe) + ';' + (Join-Path $QtDir 'bin') + ';' + $env:PATH
 $env:QTDIR = $QtDir
-if (-not (Get-Command cl.exe -ErrorAction SilentlyContinue)) {
-    Write-Host '  [ERROR] cl.exe not in PATH' -ForegroundColor Red; exit 1
-}
 
 Write-Host '[2/4] Configure ...' -ForegroundColor Cyan
 if ($Clean -and (Test-Path $BuildDir)) { Remove-Item -Recurse -Force $BuildDir }
 if (-not (Test-Path (Join-Path $BuildDir 'CMakeCache.txt'))) {
     Set-Location $TestsDir
-    & $CMake -G Ninja -S $TestsDir -B $BuildDir
+    & $CMake -G Ninja -S $TestsDir -B $BuildDir -DCMAKE_BUILD_TYPE=Debug
     if ($LASTEXITCODE -ne 0) { Write-Host '  [ERROR] configure failed' -ForegroundColor Red; exit 1 }
 }
 

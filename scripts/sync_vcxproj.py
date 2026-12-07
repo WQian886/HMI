@@ -27,7 +27,10 @@ sync_vcxproj.py — 自动同步 hmi/hmi/hmi.vcxproj 和 hmi.vcxproj.filters
 - 跳过构建产物目录:x64/、out/、tests/、tests/build/
 - 跳过非源码目录:installer/、docs/、.github/、.vs/、.git/
 - 路径格式用反斜杠(vcxproj 风格),跟现有 vcxproj 保持一致
-- .cpp → <ClCompile>;.h → <ClInclude>
+- .cpp / .c → <ClCompile>;.h → <ClInclude>
+- 3rdparty 下的 .c 额外带 CompileAsC + /W0 + /bigobj + /wd4703
+  (第三方 C 代码的警告不归我们管;/bigobj 是 19 MB 单文件撑爆 COFF 节数上限的必需项,
+   /wd4703 是因为 Release 的 /O2 /GL 会把"可能未初始化的指针"升级成 error)
 - <QtMoc> 标记无法从源码判断 Q_OBJECT,本脚本不自动加,只报告"哪些 .h 缺 <QtMoc>"
 - ui/qrc/iss/json 等非 C++ 源文件不在本脚本职责范围
 
@@ -146,9 +149,15 @@ RESET = "\033[0m"
 # ---- 扫描源码 ------------------------------------------------------------
 
 def scan_source_files(src_root: Path) -> tuple[set[str], set[str]]:
-    """扫描 src_root 下所有 .cpp 和 .h,返回 (cpp_set, h_set)。
+    """扫描 src_root 下所有 .cpp / .c 和 .h,返回 (cpp_set, h_set)。
 
     返回的路径是 vcxproj 风格(反斜杠),相对 src_root。
+
+    ★ .c 也算编译单元(2026-11-16 阶段 G·G1 加)★
+      阶段 G 把 open62541 合并版 + mbedTLS vendor 进了 3rdparty/,
+      那是【纯 C】的第三方源码。VCXPROJ 不登记它们,
+      MSBuild 那条路就编不出 OPC UA 后端 ⇒ 链接期符号缺失。
+      ⇒ .c 一律当 <ClCompile> 处理。
     """
     cpp_set: set[str] = set()
     h_set: set[str] = set()
@@ -163,12 +172,22 @@ def scan_source_files(src_root: Path) -> tuple[set[str], set[str]]:
         # 跳过 EXCLUDE_DIRS 中的任意父目录
         rel = path.relative_to(src_root)
         parts = rel.parts
-        if any(part in EXCLUDE_DIRS for part in parts):
+        # ★ 只看【目录名】(parts[:-1] = 父目录链,不含文件名)★
+        #   以前两条规则都判 parts(含文件名),于是:
+        #     · mbedtls 的 include/mbedtls/build_info.h、include/psa/build_info.h
+        #       被"build"前缀规则当成构建目录跳过了 ——
+        #       而 build_info.h 正是 mbedTLS 的 PSA 总开关头(include/mbedtls/build_info.h
+        #       被每个 mbedtls 头 include),漏登记的直接后果是:
+        #       脚本永远报它"缺 ClInclude"、--apply 补上也白补
+        #       (补完再扫还是不在扫描范围里)⇒ 报告说有、--apply 却不干。
+        #     · 这类"永远补不齐"是本项目最危险的一类不一致(见 insert_include_into_vcxproj 注释)。
+        dir_parts = parts[:-1]
+        if any(part in EXCLUDE_DIRS for part in dir_parts):
             continue
 
         # 跳过构建目录(前缀式):build/、build-menu/、cmake-build-*/ …
         # 见 EXCLUDE_PREFIXES 上方的说明。
-        if any(part.startswith(EXCLUDE_PREFIXES) for part in parts):
+        if any(part.startswith(EXCLUDE_PREFIXES) for part in dir_parts):
             continue
 
         # 跳过隐藏文件(以 . 开头,除 .clang-tidy 等是配置不是源)
@@ -181,7 +200,7 @@ def scan_source_files(src_root: Path) -> tuple[set[str], set[str]]:
             continue
 
         suffix = path.suffix.lower()
-        if suffix == ".cpp":
+        if suffix in (".cpp", ".c"):
             cpp_set.add(str(rel).replace("/", "\\"))
         elif suffix == ".h":
             h_set.add(str(rel).replace("/", "\\"))
@@ -524,7 +543,43 @@ def insert_include_into_vcxproj(
         p = cpp.replace("/", "\\")
         if p in existing_by_tag["ClCompile"]:
             continue
-        lines.append(f'    <ClCompile Include="{p}" />')
+        if p.lower().endswith(".c") and p.lower().startswith("3rdparty\\"):
+            # ★ 第三方 C 代码:单独给它三个元数据(2026-11-16 阶段 G·G1 加)
+            #   CompileAsC          —— 明确按 C 编译(不让 MSBuild 猜)
+            #   TurnOffAllWarnings  —— /W0
+            #   /bigobj             —— 抬高 COFF 节数上限
+            #   理由跟 cmake/OpcUa.cmake 里的 /W0 完全一样:
+            #   上游几千行代码能刷出几百条警告,把本项目真正的警告埋掉。
+            #
+            #   ★ /bigobj 是【必须的】,不是锦上添花 ★
+            #     open62541 的合并版是【一个 19 MB 的 .c 文件】,
+            #     MSVC 默认的 COFF 节数上限(65535)被它一次撑爆:
+            #         error C1128: 节数超过对象文件格式限制: 请使用 /bigobj 进行编译
+            #     (CMake 那条路没这问题,是因为它默认不带 /ZI ——
+            #      Edit&Continue 模式要求每个函数各自成节,节数直接翻倍。)
+            #     ⇒ 这个标志是"编得过"的必要条件,不是优化项。
+            #
+            #   ★ /wd4703 也是【必须的】(2026-11-16 阶段 G·G1 收口时补) ★
+            #     C4703 = "使用了可能未初始化的本地指针变量"。
+            #     在 Debug(/Od)下它只是一条 /W4 警告,被 /W0 压掉了;
+            #     但 Release 带着 /O2 /GL(全程序优化)⇒ 编译器做了跨过程数据流分析,
+            #     把它**升级成 error** ⇒ 直接编不过:
+            #         error C4703: 使用了可能未初始化的本地指针变量"ctx"
+            #         LINK : fatal error LNK1257: 代码生成失败
+            #     这条不是误报:上游 open62541 的 PubSub 析构函数里,
+            #     getNodeContext() 找不到节点时【不写出参】⇒ ctx 确实可能没被赋值,
+            #     而后面 UA_free(ctx) 会用到它。
+            #     ★ 我们用不到 PubSub(那段析构代码进不来),
+            #       而这是【别人的源码】—— 改它就得改入库的合并版,
+            #       check_opcua_vendor.py 的哈希守卫也会跟着变。
+            #     ⇒ 约定:第三方 .c 一律 /wd4703,与 /W0 同属"第三方的事不管"这一条。
+            lines.append(f'    <ClCompile Include="{p}">')
+            lines.append('      <CompileAs>CompileAsC</CompileAs>')
+            lines.append('      <WarningLevel>TurnOffAllWarnings</WarningLevel>')
+            lines.append('      <AdditionalOptions>/bigobj /wd4703 %(AdditionalOptions)</AdditionalOptions>')
+            lines.append('    </ClCompile>')
+        else:
+            lines.append(f'    <ClCompile Include="{p}" />')
         written.add(p)
     for h in missing_h:
         p = h.replace("/", "\\")

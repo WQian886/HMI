@@ -47,7 +47,6 @@
 #include <QIntValidator>
 #include <QTimer>                 // counter / resetTimer_ / alarmBlinkTimer_ 共用
 #include <QMessageBox>
-#include <QMessageBox>
 #include <QRegularExpression>
 #include <QRegularExpressionValidator>
 #include <QTableWidget>     // 阶段 4.x 写审计日志
@@ -58,8 +57,8 @@
 #include "auth/CurrentUser.h"   // ★ B4 修复(2026-09-17):updateButtons 需要查 role
 #include "auth/Permission.h"    // ★ B4 修复(2026-09-17):updateButtons 需要查 WriteVariable
 #include "auth/AuditLog.h"      // ★ C.4.2(2026-09-18):protocol.change 审计事件
-#include "ui/MenuBuilder.h"
-#include "comm/CommTraceModel.h"     // ★ 2026-10-20:通讯帧监视(调试区第三页)     // ★ 2026-10-16:菜单栏搭建(抽出来才能被 tst_MenuBar 测到真实那份)
+#include "ui/MenuBuilder.h"           // ★ 2026-10-16:菜单栏搭建(抽出来才能被 tst_MenuBar 测到真实那份)
+#include "comm/CommTraceModel.h"     // ★ 2026-10-20:通讯帧监视(调试区第三页)
 #include <QColor>            // 阶段 5.4:严重级报警闪烁(红/橙背景色)
 #include <QFile>             // ★ 阶段 6.3 DEBUG:写日志文件(load_debug.log)
 #include <QFileInfo>         // ★ 2026-10-21:--project 参数要先判文件存不存在

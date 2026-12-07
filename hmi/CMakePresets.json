@@ -6,17 +6,42 @@
       "name": "Qt",
       "cacheVariables": {
         "CMAKE_PREFIX_PATH": "$env{QTDIR}"
+      }
+    },
+    {
+      "hidden": true,
+      "name": "Qt-Ninja",
+      "inherits": "Qt",
+      "generator": "Ninja",
+      "architecture": {
+        "strategy": "external",
+        "value": "x64"
+      }
+    },
+    {
+      "name": "Qt-Debug",
+      "inherits": "Qt-Ninja",
+      "binaryDir": "${sourceDir}/out/build/debug",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Debug",
+        "CMAKE_CXX_FLAGS": "-DQT_QML_DEBUG"
       },
-      "vendor": {
-        "qt-project.org/Qt": {
-          "checksum": "wVa86FgEkvdCTVp1/nxvrkaemJc="
-        }
+      "environment": {
+        "QML_DEBUG_ARGS": "-qmljsdebugger=file:{72f0637b-d088-4a08-b502-19c0017cb5ca},block"
+      }
+    },
+    {
+      "name": "Qt-Debug-Alt",
+      "inherits": "Qt-Debug",
+      "binaryDir": "${sourceDir}/out/build/debug2"
+    },
+    {
+      "name": "Qt-Release",
+      "inherits": "Qt-Ninja",
+      "binaryDir": "${sourceDir}/out/build/release",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Release"
       }
     }
-  ],
-  "vendor": {
-    "qt-project.org/Presets": {
-      "checksum": "67SmY24ZeVbebyKD0fGfIzb/bGI="
-    }
-  }
+  ]
 }

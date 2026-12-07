@@ -75,6 +75,26 @@ public:
     //   两种都【不静默回退到 default.json】—— 调用方要自己决定退出还是继续。
     bool loadProjectAtStartup(const QString& path);
 
+    // ★ 2026-11-13(阶段 G):给外部(接线层)用的三个只读入口。
+    //
+    //   【为什么需要】
+    //     阶段 G 的 REST / OPC UA 服务要拿到【同一份】变量表、报警表、
+    //     报警历史 —— 它们都在这个窗口里(窗口是它们的持有者)。
+    //     而"谁持有"这件事只有窗口知道,主程序(main.cpp)拿不到。
+    //
+    //   【为什么不给可写的东西】
+    //     这三个都是【非拥有】指针:窗口死了它们就悬空。
+    //     外部只能读/用,不能 delete、不能换。
+    //     ⇒ 这是"暴露出去的能力",不是"交出去的所有权"。
+    //
+    //   【为什么不把 REST 服务器建在 hmi 里】
+    //     REST 还要 UserManager(登录用户表),而那张表在 main.cpp 里
+    //     (它的生命周期比窗口长,信号要活到 main 退出)。
+    //     两个持有者都在 main 里 ⇒ 服务建在 main 里,窗口只出数据。
+    VariableManager* variableManager() const { return varMgr_; }
+    AlarmManager*    alarmManager() const { return alarmMgr_; }
+    qwhmi::history::AlarmRecorder* alarmRecorder() const { return alarmRecorder_; }
+
     // ★ 2026-10-21:禁止弹模态对话框(长跑模式)
     //
     //   【为什么长跑必须关掉】

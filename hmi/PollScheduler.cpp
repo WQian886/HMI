@@ -26,15 +26,13 @@
 #include "VariableManager.h"
 #include "drivers/IPollDriver.h"
 #include "drivers/IPlcDriverProvider.h"  // ★ 2b:slaveId 从这里问(见 setSlaveIdProvider)
-#include "logging/Logging.h"
+#include "logging/Logging.h"   // ★ 2026-10-10:用 hmiAlarm 分类打日志,不用裸 qDebug。
+                              //   跟 VariableManager.cpp / ActionManager.cpp 同一套分类,方便现场
+                              //   用 QT_LOGGING_RULES 单独调高报警相关日志。
 #include <QDateTime>
 #include <QVariant>
 #include <algorithm>
 #include <cstring>  // memcpy (Float register 组合用)
-// ★ 2026-10-10:用 hmiAlarm 分类打日志,不用裸 qDebug。
-//   跟 VariableManager.cpp / ActionManager.cpp 同一套分类,方便现场
-//   用 QT_LOGGING_RULES 单独调高报警相关日志。
-#include "logging/Logging.h"
 
 // ★ C.5:单 driver 构造 → 包成 QHash{"plc1": driver}(老工程兼容)
 PollScheduler::PollScheduler(VariableManager* mgr,

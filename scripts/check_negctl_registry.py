@@ -9,9 +9,12 @@
 
 ★ 而 negctl_*.py 就是这套负向对照的载体 ★
   仓库里有一批 scripts/negctl_*.py,每个负责把某条守卫拆掉、断言判据变红。
-  2026-11-11 实测:13 个 negctl_*.py 里【只有 1 个】被登记成 ctest 目标
-  (negctl_qobject.py);CI 的 build.yml 里 "negctl" 一词出现 0 次。
+  2026-11-11 实测:当时 13 个 negctl_*.py 里【只有 1 个】被登记成 ctest 目标
+  (negctl_qobject.py);build.yml 里【没有任何一条直接调用 scripts/negctl_*.py 的步骤】。
   ⇒ 其余 12 条负向对照**在流水线上一次都没跑过**。
+  (截至 2026-11-12:脚本已增至 14 个;登记进 ctest 的仍是 1 个
+   —— negctl_qobject.py ⇒ tst_QObjectNegCtl;其余 13 个都在文件头声明了
+   "为什么只能手动跑"。)
 
 ★ 为什么这不是"小事" ★
   文档里那些"全部按预期变红"的说法,流水线【无法证伪】——

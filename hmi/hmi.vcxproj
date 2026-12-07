@@ -37,12 +37,18 @@
   </ImportGroup>
   <PropertyGroup Condition="'$(Configuration)|$(Platform)' == 'Debug|x64'" Label="QtSettings">
     <QtInstall>6.8.3_msvc2022_64</QtInstall>
-    <QtModules>core;gui;network;serialbus;serialport;sql;websockets;widgets;printsupport</QtModules>
+        <!-- [阶段 G·G2 2026-11-13] httpserver 是 REST API 用的 Qt 模块。
+         漏了它的现场表现:MSBuild 编 src/rest/RestServer.cpp 时报
+         "无法打开包括文件: QHttpServer" —— 编译期就红,跟 REST 代码本身无关。 -->
+    <QtModules>core;gui;network;serialbus;serialport;sql;websockets;widgets;printsupport;httpserver</QtModules>
     <QtBuildConfig>debug</QtBuildConfig>
   </PropertyGroup>
   <PropertyGroup Condition="'$(Configuration)|$(Platform)' == 'Release|x64'" Label="QtSettings">
     <QtInstall>6.8.3_msvc2022_64</QtInstall>
-    <QtModules>core;gui;network;serialbus;serialport;sql;websockets;widgets;printsupport</QtModules>
+        <!-- [阶段 G·G2 2026-11-13] httpserver 是 REST API 用的 Qt 模块。
+         漏了它的现场表现:MSBuild 编 src/rest/RestServer.cpp 时报
+         "无法打开包括文件: QHttpServer" —— 编译期就红,跟 REST 代码本身无关。 -->
+    <QtModules>core;gui;network;serialbus;serialport;sql;websockets;widgets;printsupport;httpserver</QtModules>
     <QtBuildConfig>release</QtBuildConfig>
   </PropertyGroup>
   <Target Name="QtMsBuildNotFound" BeforeTargets="CustomBuild;ClCompile" Condition="!Exists('$(QtMsBuild)\qt.targets') or !Exists('$(QtMsBuild)\qt.props')">
@@ -69,13 +75,19 @@
       <WarningLevel>Level3</WarningLevel>
       <SDLCheck>true</SDLCheck>
       <ConformanceMode>true</ConformanceMode>
-      <AdditionalIncludeDirectories>src;3rdparty\qcustomplot;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+            <!-- [阶段 G·G1 2026-11-16] 这三个宏必须跟 hmi/cmake/OpcUa.cmake 一模一样。
+           MBEDTLS_USER_CONFIG_FILE 决定 mbedTLS 用哪份裁剪配置 ——
+           两边不一致 ⇒ 结构体布局不一样 ⇒ 运行时炸,编译期完全无感;
+           WIN32_LEAN_AND_MEAN 让 windows.h 不把 winsock.h(v1)拉进来,
+           而 open62541 要的是 winsock2.h —— 两者同时存在会冲突(C2018)。 -->
+      <PreprocessorDefinitions>MBEDTLS_USER_CONFIG_FILE="mb_user_config.h";WIN32_LEAN_AND_MEAN;_CRT_SECURE_NO_WARNINGS;%(PreprocessorDefinitions)</PreprocessorDefinitions>
+      <AdditionalIncludeDirectories>src;3rdparty\qcustomplot;3rdparty\open62541;3rdparty\mbedtls\include;3rdparty\mbedtls;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
       <AdditionalOptions>/utf-8 /wd4996 %(AdditionalOptions)</AdditionalOptions>
     </ClCompile>
     <Link>
       <SubSystem>Windows</SubSystem>      <!-- 阶段 A:全配置 Windows,启动无控制台,看 hmi.log 看 qDebug -->
       <GenerateDebugInformation>true</GenerateDebugInformation>
-      <AdditionalDependencies>DbgHelp.lib;D:\Qt\6.8.3\msvc2022_64\lib\Qt6PrintSupportd.lib;%(AdditionalDependencies)</AdditionalDependencies>
+      <AdditionalDependencies>DbgHelp.lib;D:\Qt\6.8.3\msvc2022_64\lib\Qt6PrintSupportd.lib;ws2_32.lib;iphlpapi.lib;crypt32.lib;bcrypt.lib;advapi32.lib;%(AdditionalDependencies)</AdditionalDependencies>
     </Link>
   </ItemDefinitionGroup>
   <ItemDefinitionGroup Condition="'$(Configuration)|$(Platform)' == 'Release|x64'" Label="Configuration">
@@ -86,7 +98,13 @@
       <ConformanceMode>true</ConformanceMode>
       <FunctionLevelLinking>true</FunctionLevelLinking>
       <IntrinsicFunctions>true</IntrinsicFunctions>
-      <AdditionalIncludeDirectories>src;3rdparty\qcustomplot;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+            <!-- [阶段 G·G1 2026-11-16] 这三个宏必须跟 hmi/cmake/OpcUa.cmake 一模一样。
+           MBEDTLS_USER_CONFIG_FILE 决定 mbedTLS 用哪份裁剪配置 ——
+           两边不一致 ⇒ 结构体布局不一样 ⇒ 运行时炸,编译期完全无感;
+           WIN32_LEAN_AND_MEAN 让 windows.h 不把 winsock.h(v1)拉进来,
+           而 open62541 要的是 winsock2.h —— 两者同时存在会冲突(C2018)。 -->
+      <PreprocessorDefinitions>MBEDTLS_USER_CONFIG_FILE="mb_user_config.h";WIN32_LEAN_AND_MEAN;_CRT_SECURE_NO_WARNINGS;%(PreprocessorDefinitions)</PreprocessorDefinitions>
+      <AdditionalIncludeDirectories>src;3rdparty\qcustomplot;3rdparty\open62541;3rdparty\mbedtls\include;3rdparty\mbedtls;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
       <AdditionalOptions>/utf-8 /wd4996 %(AdditionalOptions)</AdditionalOptions>
     </ClCompile>
     <Link>
@@ -94,7 +112,7 @@
       <GenerateDebugInformation>false</GenerateDebugInformation>
       <EnableCOMDATFolding>true</EnableCOMDATFolding>
       <OptimizeReferences>true</OptimizeReferences>
-      <AdditionalDependencies>DbgHelp.lib;D:\Qt\6.8.3\msvc2022_64\lib\Qt6PrintSupportd.lib;%(AdditionalDependencies)</AdditionalDependencies>
+      <AdditionalDependencies>DbgHelp.lib;D:\Qt\6.8.3\msvc2022_64\lib\Qt6PrintSupportd.lib;ws2_32.lib;iphlpapi.lib;crypt32.lib;bcrypt.lib;advapi32.lib;%(AdditionalDependencies)</AdditionalDependencies>
     </Link>
   </ItemDefinitionGroup>
   <ItemGroup>
@@ -102,7 +120,6 @@
     <QtUic Include="hmi.ui" />
     <QtMoc Include="hmi.h" />
     <QtMoc Include="TcpClient.h" />
-    <QtMoc Include="ModbusDemo.h" />
     <!-- 阶段 2-2 第 1 练:手写 ModbusMaster 骨架(替代 QModbusClient 的开始) -->
     <QtMoc Include="ModbusMaster.h" />
     <!-- 阶段 3.1:Variable 数据模型(7 字段 + Q_ENUM) -->
@@ -112,7 +129,6 @@
     <ClCompile Include="hmi.cpp" />
     <ClCompile Include="main.cpp" />
     <ClCompile Include="TcpClient.cpp" />
-    <ClCompile Include="ModbusDemo.cpp" />
     <!-- 阶段 2-2 第 1 练:ModbusMaster.cpp(骨架版,只转发 + 占位) -->
     <ClCompile Include="ModbusMaster.cpp" />
     <!-- 阶段 3.1:Variable.cpp + VariableManager.cpp -->
@@ -488,5 +504,751 @@
   <ItemGroup>
     <ClCompile Include="src\action\ActionTemplate.cpp" />
     <ClInclude Include="src\action\ActionTemplate.h" />
+  </ItemGroup>
+  <!-- ★ sync_vcxproj.py 追加 -->
+  <ItemGroup>
+    <ClCompile Include="src\auth\ApiTokenStore.cpp" />
+    <ClCompile Include="src\plc\VariableWriteRequest.cpp" />
+    <ClCompile Include="src\rest\AlarmDto.cpp" />
+    <ClCompile Include="src\rest\OpenApiDoc.cpp" />
+    <ClCompile Include="src\rest\RestApi.cpp" />
+    <ClCompile Include="src\rest\RestAuth.cpp" />
+    <ClCompile Include="src\rest\RestQuery.cpp" />
+    <ClCompile Include="src\rest\RestServer.cpp" />
+    <ClCompile Include="src\rest\TagDto.cpp" />
+    <ClInclude Include="src\auth\ApiTokenStore.h" />
+    <ClInclude Include="src\plc\VariableWriteRequest.h" />
+    <ClInclude Include="src\rest\AlarmDto.h" />
+    <ClInclude Include="src\rest\OpenApiDoc.h" />
+    <ClInclude Include="src\rest\RestApi.h" />
+    <ClInclude Include="src\rest\RestAuth.h" />
+    <ClInclude Include="src\rest\RestQuery.h" />
+    <ClInclude Include="src\rest\RestServer.h" />
+    <ClInclude Include="src\rest\TagDto.h" />
+    <QtMoc Include="src\rest\RestServer.h" />
+  </ItemGroup>
+  <!-- ★ sync_vcxproj.py 追加 -->
+  <ItemGroup>
+    <ClCompile Include="3rdparty\mbedtls\library\aes.c">
+      <CompileAs>CompileAsC</CompileAs>
+      <WarningLevel>TurnOffAllWarnings</WarningLevel>
+      <AdditionalOptions>/bigobj /wd4703 %(AdditionalOptions)</AdditionalOptions>
+    </ClCompile>
+    <ClCompile Include="3rdparty\mbedtls\library\aesce.c">
+      <CompileAs>CompileAsC</CompileAs>
+      <WarningLevel>TurnOffAllWarnings</WarningLevel>
+      <AdditionalOptions>/bigobj /wd4703 %(AdditionalOptions)</AdditionalOptions>
+    </ClCompile>
+    <ClCompile Include="3rdparty\mbedtls\library\aesni.c">
+      <CompileAs>CompileAsC</CompileAs>
+      <WarningLevel>TurnOffAllWarnings</WarningLevel>
+      <AdditionalOptions>/bigobj /wd4703 %(AdditionalOptions)</AdditionalOptions>
+    </ClCompile>
+    <ClCompile Include="3rdparty\mbedtls\library\aria.c">
+      <CompileAs>CompileAsC</CompileAs>
+      <WarningLevel>TurnOffAllWarnings</WarningLevel>
+      <AdditionalOptions>/bigobj /wd4703 %(AdditionalOptions)</AdditionalOptions>
+    </ClCompile>
+    <ClCompile Include="3rdparty\mbedtls\library\asn1parse.c">
+      <CompileAs>CompileAsC</CompileAs>
+      <WarningLevel>TurnOffAllWarnings</WarningLevel>
+      <AdditionalOptions>/bigobj /wd4703 %(AdditionalOptions)</AdditionalOptions>
+    </ClCompile>
+    <ClCompile Include="3rdparty\mbedtls\library\asn1write.c">
+      <CompileAs>CompileAsC</CompileAs>
+      <WarningLevel>TurnOffAllWarnings</WarningLevel>
+      <AdditionalOptions>/bigobj /wd4703 %(AdditionalOptions)</AdditionalOptions>
+    </ClCompile>
+    <ClCompile Include="3rdparty\mbedtls\library\base64.c">
+      <CompileAs>CompileAsC</CompileAs>
+      <WarningLevel>TurnOffAllWarnings</WarningLevel>
+      <AdditionalOptions>/bigobj /wd4703 %(AdditionalOptions)</AdditionalOptions>
+    </ClCompile>
+    <ClCompile Include="3rdparty\mbedtls\library\bignum.c">
+      <CompileAs>CompileAsC</CompileAs>
+      <WarningLevel>TurnOffAllWarnings</WarningLevel>
+      <AdditionalOptions>/bigobj /wd4703 %(AdditionalOptions)</AdditionalOptions>
+    </ClCompile>
+    <ClCompile Include="3rdparty\mbedtls\library\bignum_core.c">
+      <CompileAs>CompileAsC</CompileAs>
+      <WarningLevel>TurnOffAllWarnings</WarningLevel>
+      <AdditionalOptions>/bigobj /wd4703 %(AdditionalOptions)</AdditionalOptions>
+    </ClCompile>
+    <ClCompile Include="3rdparty\mbedtls\library\bignum_mod.c">
+      <CompileAs>CompileAsC</CompileAs>
+      <WarningLevel>TurnOffAllWarnings</WarningLevel>
+      <AdditionalOptions>/bigobj /wd4703 %(AdditionalOptions)</AdditionalOptions>
+    </ClCompile>
+    <ClCompile Include="3rdparty\mbedtls\library\bignum_mod_raw.c">
+      <CompileAs>CompileAsC</CompileAs>
+      <WarningLevel>TurnOffAllWarnings</WarningLevel>
+      <AdditionalOptions>/bigobj /wd4703 %(AdditionalOptions)</AdditionalOptions>
+    </ClCompile>
+    <ClCompile Include="3rdparty\mbedtls\library\block_cipher.c">
+      <CompileAs>CompileAsC</CompileAs>
+      <WarningLevel>TurnOffAllWarnings</WarningLevel>
+      <AdditionalOptions>/bigobj /wd4703 %(AdditionalOptions)</AdditionalOptions>
+    </ClCompile>
+    <ClCompile Include="3rdparty\mbedtls\library\camellia.c">
+      <CompileAs>CompileAsC</CompileAs>
+      <WarningLevel>TurnOffAllWarnings</WarningLevel>
+      <AdditionalOptions>/bigobj /wd4703 %(AdditionalOptions)</AdditionalOptions>
+    </ClCompile>
+    <ClCompile Include="3rdparty\mbedtls\library\ccm.c">
+      <CompileAs>CompileAsC</CompileAs>
+      <WarningLevel>TurnOffAllWarnings</WarningLevel>
+      <AdditionalOptions>/bigobj /wd4703 %(AdditionalOptions)</AdditionalOptions>
+    </ClCompile>
+    <ClCompile Include="3rdparty\mbedtls\library\chacha20.c">
+      <CompileAs>CompileAsC</CompileAs>
+      <WarningLevel>TurnOffAllWarnings</WarningLevel>
+      <AdditionalOptions>/bigobj /wd4703 %(AdditionalOptions)</AdditionalOptions>
+    </ClCompile>
+    <ClCompile Include="3rdparty\mbedtls\library\chachapoly.c">
+      <CompileAs>CompileAsC</CompileAs>
+      <WarningLevel>TurnOffAllWarnings</WarningLevel>
+      <AdditionalOptions>/bigobj /wd4703 %(AdditionalOptions)</AdditionalOptions>
+    </ClCompile>
+    <ClCompile Include="3rdparty\mbedtls\library\cipher.c">
+      <CompileAs>CompileAsC</CompileAs>
+      <WarningLevel>TurnOffAllWarnings</WarningLevel>
+      <AdditionalOptions>/bigobj /wd4703 %(AdditionalOptions)</AdditionalOptions>
+    </ClCompile>
+    <ClCompile Include="3rdparty\mbedtls\library\cipher_wrap.c">
+      <CompileAs>CompileAsC</CompileAs>
+      <WarningLevel>TurnOffAllWarnings</WarningLevel>
+      <AdditionalOptions>/bigobj /wd4703 %(AdditionalOptions)</AdditionalOptions>
+    </ClCompile>
+    <ClCompile Include="3rdparty\mbedtls\library\cmac.c">
+      <CompileAs>CompileAsC</CompileAs>
+      <WarningLevel>TurnOffAllWarnings</WarningLevel>
+      <AdditionalOptions>/bigobj /wd4703 %(AdditionalOptions)</AdditionalOptions>
+    </ClCompile>
+    <ClCompile Include="3rdparty\mbedtls\library\constant_time.c">
+      <CompileAs>CompileAsC</CompileAs>
+      <WarningLevel>TurnOffAllWarnings</WarningLevel>
+      <AdditionalOptions>/bigobj /wd4703 %(AdditionalOptions)</AdditionalOptions>
+    </ClCompile>
+    <ClCompile Include="3rdparty\mbedtls\library\ctr_drbg.c">
+      <CompileAs>CompileAsC</CompileAs>
+      <WarningLevel>TurnOffAllWarnings</WarningLevel>
+      <AdditionalOptions>/bigobj /wd4703 %(AdditionalOptions)</AdditionalOptions>
+    </ClCompile>
+    <ClCompile Include="3rdparty\mbedtls\library\debug.c">
+      <CompileAs>CompileAsC</CompileAs>
+      <WarningLevel>TurnOffAllWarnings</WarningLevel>
+      <AdditionalOptions>/bigobj /wd4703 %(AdditionalOptions)</AdditionalOptions>
+    </ClCompile>
+    <ClCompile Include="3rdparty\mbedtls\library\des.c">
+      <CompileAs>CompileAsC</CompileAs>
+      <WarningLevel>TurnOffAllWarnings</WarningLevel>
+      <AdditionalOptions>/bigobj /wd4703 %(AdditionalOptions)</AdditionalOptions>
+    </ClCompile>
+    <ClCompile Include="3rdparty\mbedtls\library\dhm.c">
+      <CompileAs>CompileAsC</CompileAs>
+      <WarningLevel>TurnOffAllWarnings</WarningLevel>
+      <AdditionalOptions>/bigobj /wd4703 %(AdditionalOptions)</AdditionalOptions>
+    </ClCompile>
+    <ClCompile Include="3rdparty\mbedtls\library\ecdh.c">
+      <CompileAs>CompileAsC</CompileAs>
+      <WarningLevel>TurnOffAllWarnings</WarningLevel>
+      <AdditionalOptions>/bigobj /wd4703 %(AdditionalOptions)</AdditionalOptions>
+    </ClCompile>
+    <ClCompile Include="3rdparty\mbedtls\library\ecdsa.c">
+      <CompileAs>CompileAsC</CompileAs>
+      <WarningLevel>TurnOffAllWarnings</WarningLevel>
+      <AdditionalOptions>/bigobj /wd4703 %(AdditionalOptions)</AdditionalOptions>
+    </ClCompile>
+    <ClCompile Include="3rdparty\mbedtls\library\ecjpake.c">
+      <CompileAs>CompileAsC</CompileAs>
+      <WarningLevel>TurnOffAllWarnings</WarningLevel>
+      <AdditionalOptions>/bigobj /wd4703 %(AdditionalOptions)</AdditionalOptions>
+    </ClCompile>
+    <ClCompile Include="3rdparty\mbedtls\library\ecp.c">
+      <CompileAs>CompileAsC</CompileAs>
+      <WarningLevel>TurnOffAllWarnings</WarningLevel>
+      <AdditionalOptions>/bigobj /wd4703 %(AdditionalOptions)</AdditionalOptions>
+    </ClCompile>
+    <ClCompile Include="3rdparty\mbedtls\library\ecp_curves.c">
+      <CompileAs>CompileAsC</CompileAs>
+      <WarningLevel>TurnOffAllWarnings</WarningLevel>
+      <AdditionalOptions>/bigobj /wd4703 %(AdditionalOptions)</AdditionalOptions>
+    </ClCompile>
+    <ClCompile Include="3rdparty\mbedtls\library\ecp_curves_new.c">
+      <CompileAs>CompileAsC</CompileAs>
+      <WarningLevel>TurnOffAllWarnings</WarningLevel>
+      <AdditionalOptions>/bigobj /wd4703 %(AdditionalOptions)</AdditionalOptions>
+    </ClCompile>
+    <ClCompile Include="3rdparty\mbedtls\library\entropy.c">
+      <CompileAs>CompileAsC</CompileAs>
+      <WarningLevel>TurnOffAllWarnings</WarningLevel>
+      <AdditionalOptions>/bigobj /wd4703 %(AdditionalOptions)</AdditionalOptions>
+    </ClCompile>
+    <ClCompile Include="3rdparty\mbedtls\library\entropy_poll.c">
+      <CompileAs>CompileAsC</CompileAs>
+      <WarningLevel>TurnOffAllWarnings</WarningLevel>
+      <AdditionalOptions>/bigobj /wd4703 %(AdditionalOptions)</AdditionalOptions>
+    </ClCompile>
+    <ClCompile Include="3rdparty\mbedtls\library\error.c">
+      <CompileAs>CompileAsC</CompileAs>
+      <WarningLevel>TurnOffAllWarnings</WarningLevel>
+      <AdditionalOptions>/bigobj /wd4703 %(AdditionalOptions)</AdditionalOptions>
+    </ClCompile>
+    <ClCompile Include="3rdparty\mbedtls\library\gcm.c">
+      <CompileAs>CompileAsC</CompileAs>
+      <WarningLevel>TurnOffAllWarnings</WarningLevel>
+      <AdditionalOptions>/bigobj /wd4703 %(AdditionalOptions)</AdditionalOptions>
+    </ClCompile>
+    <ClCompile Include="3rdparty\mbedtls\library\hkdf.c">
+      <CompileAs>CompileAsC</CompileAs>
+      <WarningLevel>TurnOffAllWarnings</WarningLevel>
+      <AdditionalOptions>/bigobj /wd4703 %(AdditionalOptions)</AdditionalOptions>
+    </ClCompile>
+    <ClCompile Include="3rdparty\mbedtls\library\hmac_drbg.c">
+      <CompileAs>CompileAsC</CompileAs>
+      <WarningLevel>TurnOffAllWarnings</WarningLevel>
+      <AdditionalOptions>/bigobj /wd4703 %(AdditionalOptions)</AdditionalOptions>
+    </ClCompile>
+    <ClCompile Include="3rdparty\mbedtls\library\lmots.c">
+      <CompileAs>CompileAsC</CompileAs>
+      <WarningLevel>TurnOffAllWarnings</WarningLevel>
+      <AdditionalOptions>/bigobj /wd4703 %(AdditionalOptions)</AdditionalOptions>
+    </ClCompile>
+    <ClCompile Include="3rdparty\mbedtls\library\lms.c">
+      <CompileAs>CompileAsC</CompileAs>
+      <WarningLevel>TurnOffAllWarnings</WarningLevel>
+      <AdditionalOptions>/bigobj /wd4703 %(AdditionalOptions)</AdditionalOptions>
+    </ClCompile>
+    <ClCompile Include="3rdparty\mbedtls\library\md.c">
+      <CompileAs>CompileAsC</CompileAs>
+      <WarningLevel>TurnOffAllWarnings</WarningLevel>
+      <AdditionalOptions>/bigobj /wd4703 %(AdditionalOptions)</AdditionalOptions>
+    </ClCompile>
+    <ClCompile Include="3rdparty\mbedtls\library\md5.c">
+      <CompileAs>CompileAsC</CompileAs>
+      <WarningLevel>TurnOffAllWarnings</WarningLevel>
+      <AdditionalOptions>/bigobj /wd4703 %(AdditionalOptions)</AdditionalOptions>
+    </ClCompile>
+    <ClCompile Include="3rdparty\mbedtls\library\memory_buffer_alloc.c">
+      <CompileAs>CompileAsC</CompileAs>
+      <WarningLevel>TurnOffAllWarnings</WarningLevel>
+      <AdditionalOptions>/bigobj /wd4703 %(AdditionalOptions)</AdditionalOptions>
+    </ClCompile>
+    <ClCompile Include="3rdparty\mbedtls\library\mps_reader.c">
+      <CompileAs>CompileAsC</CompileAs>
+      <WarningLevel>TurnOffAllWarnings</WarningLevel>
+      <AdditionalOptions>/bigobj /wd4703 %(AdditionalOptions)</AdditionalOptions>
+    </ClCompile>
+    <ClCompile Include="3rdparty\mbedtls\library\mps_trace.c">
+      <CompileAs>CompileAsC</CompileAs>
+      <WarningLevel>TurnOffAllWarnings</WarningLevel>
+      <AdditionalOptions>/bigobj /wd4703 %(AdditionalOptions)</AdditionalOptions>
+    </ClCompile>
+    <ClCompile Include="3rdparty\mbedtls\library\net_sockets.c">
+      <CompileAs>CompileAsC</CompileAs>
+      <WarningLevel>TurnOffAllWarnings</WarningLevel>
+      <AdditionalOptions>/bigobj /wd4703 %(AdditionalOptions)</AdditionalOptions>
+    </ClCompile>
+    <ClCompile Include="3rdparty\mbedtls\library\nist_kw.c">
+      <CompileAs>CompileAsC</CompileAs>
+      <WarningLevel>TurnOffAllWarnings</WarningLevel>
+      <AdditionalOptions>/bigobj /wd4703 %(AdditionalOptions)</AdditionalOptions>
+    </ClCompile>
+    <ClCompile Include="3rdparty\mbedtls\library\oid.c">
+      <CompileAs>CompileAsC</CompileAs>
+      <WarningLevel>TurnOffAllWarnings</WarningLevel>
+      <AdditionalOptions>/bigobj /wd4703 %(AdditionalOptions)</AdditionalOptions>
+    </ClCompile>
+    <ClCompile Include="3rdparty\mbedtls\library\padlock.c">
+      <CompileAs>CompileAsC</CompileAs>
+      <WarningLevel>TurnOffAllWarnings</WarningLevel>
+      <AdditionalOptions>/bigobj /wd4703 %(AdditionalOptions)</AdditionalOptions>
+    </ClCompile>
+    <ClCompile Include="3rdparty\mbedtls\library\pem.c">
+      <CompileAs>CompileAsC</CompileAs>
+      <WarningLevel>TurnOffAllWarnings</WarningLevel>
+      <AdditionalOptions>/bigobj /wd4703 %(AdditionalOptions)</AdditionalOptions>
+    </ClCompile>
+    <ClCompile Include="3rdparty\mbedtls\library\pk.c">
+      <CompileAs>CompileAsC</CompileAs>
+      <WarningLevel>TurnOffAllWarnings</WarningLevel>
+      <AdditionalOptions>/bigobj /wd4703 %(AdditionalOptions)</AdditionalOptions>
+    </ClCompile>
+    <ClCompile Include="3rdparty\mbedtls\library\pk_ecc.c">
+      <CompileAs>CompileAsC</CompileAs>
+      <WarningLevel>TurnOffAllWarnings</WarningLevel>
+      <AdditionalOptions>/bigobj /wd4703 %(AdditionalOptions)</AdditionalOptions>
+    </ClCompile>
+    <ClCompile Include="3rdparty\mbedtls\library\pk_wrap.c">
+      <CompileAs>CompileAsC</CompileAs>
+      <WarningLevel>TurnOffAllWarnings</WarningLevel>
+      <AdditionalOptions>/bigobj /wd4703 %(AdditionalOptions)</AdditionalOptions>
+    </ClCompile>
+    <ClCompile Include="3rdparty\mbedtls\library\pkcs12.c">
+      <CompileAs>CompileAsC</CompileAs>
+      <WarningLevel>TurnOffAllWarnings</WarningLevel>
+      <AdditionalOptions>/bigobj /wd4703 %(AdditionalOptions)</AdditionalOptions>
+    </ClCompile>
+    <ClCompile Include="3rdparty\mbedtls\library\pkcs5.c">
+      <CompileAs>CompileAsC</CompileAs>
+      <WarningLevel>TurnOffAllWarnings</WarningLevel>
+      <AdditionalOptions>/bigobj /wd4703 %(AdditionalOptions)</AdditionalOptions>
+    </ClCompile>
+    <ClCompile Include="3rdparty\mbedtls\library\pkcs7.c">
+      <CompileAs>CompileAsC</CompileAs>
+      <WarningLevel>TurnOffAllWarnings</WarningLevel>
+      <AdditionalOptions>/bigobj /wd4703 %(AdditionalOptions)</AdditionalOptions>
+    </ClCompile>
+    <ClCompile Include="3rdparty\mbedtls\library\pkparse.c">
+      <CompileAs>CompileAsC</CompileAs>
+      <WarningLevel>TurnOffAllWarnings</WarningLevel>
+      <AdditionalOptions>/bigobj /wd4703 %(AdditionalOptions)</AdditionalOptions>
+    </ClCompile>
+    <ClCompile Include="3rdparty\mbedtls\library\pkwrite.c">
+      <CompileAs>CompileAsC</CompileAs>
+      <WarningLevel>TurnOffAllWarnings</WarningLevel>
+      <AdditionalOptions>/bigobj /wd4703 %(AdditionalOptions)</AdditionalOptions>
+    </ClCompile>
+    <ClCompile Include="3rdparty\mbedtls\library\platform.c">
+      <CompileAs>CompileAsC</CompileAs>
+      <WarningLevel>TurnOffAllWarnings</WarningLevel>
+      <AdditionalOptions>/bigobj /wd4703 %(AdditionalOptions)</AdditionalOptions>
+    </ClCompile>
+    <ClCompile Include="3rdparty\mbedtls\library\platform_util.c">
+      <CompileAs>CompileAsC</CompileAs>
+      <WarningLevel>TurnOffAllWarnings</WarningLevel>
+      <AdditionalOptions>/bigobj /wd4703 %(AdditionalOptions)</AdditionalOptions>
+    </ClCompile>
+    <ClCompile Include="3rdparty\mbedtls\library\poly1305.c">
+      <CompileAs>CompileAsC</CompileAs>
+      <WarningLevel>TurnOffAllWarnings</WarningLevel>
+      <AdditionalOptions>/bigobj /wd4703 %(AdditionalOptions)</AdditionalOptions>
+    </ClCompile>
+    <ClCompile Include="3rdparty\mbedtls\library\psa_crypto.c">
+      <CompileAs>CompileAsC</CompileAs>
+      <WarningLevel>TurnOffAllWarnings</WarningLevel>
+      <AdditionalOptions>/bigobj /wd4703 %(AdditionalOptions)</AdditionalOptions>
+    </ClCompile>
+    <ClCompile Include="3rdparty\mbedtls\library\psa_crypto_aead.c">
+      <CompileAs>CompileAsC</CompileAs>
+      <WarningLevel>TurnOffAllWarnings</WarningLevel>
+      <AdditionalOptions>/bigobj /wd4703 %(AdditionalOptions)</AdditionalOptions>
+    </ClCompile>
+    <ClCompile Include="3rdparty\mbedtls\library\psa_crypto_cipher.c">
+      <CompileAs>CompileAsC</CompileAs>
+      <WarningLevel>TurnOffAllWarnings</WarningLevel>
+      <AdditionalOptions>/bigobj /wd4703 %(AdditionalOptions)</AdditionalOptions>
+    </ClCompile>
+    <ClCompile Include="3rdparty\mbedtls\library\psa_crypto_client.c">
+      <CompileAs>CompileAsC</CompileAs>
+      <WarningLevel>TurnOffAllWarnings</WarningLevel>
+      <AdditionalOptions>/bigobj /wd4703 %(AdditionalOptions)</AdditionalOptions>
+    </ClCompile>
+    <ClCompile Include="3rdparty\mbedtls\library\psa_crypto_driver_wrappers_no_static.c">
+      <CompileAs>CompileAsC</CompileAs>
+      <WarningLevel>TurnOffAllWarnings</WarningLevel>
+      <AdditionalOptions>/bigobj /wd4703 %(AdditionalOptions)</AdditionalOptions>
+    </ClCompile>
+    <ClCompile Include="3rdparty\mbedtls\library\psa_crypto_ecp.c">
+      <CompileAs>CompileAsC</CompileAs>
+      <WarningLevel>TurnOffAllWarnings</WarningLevel>
+      <AdditionalOptions>/bigobj /wd4703 %(AdditionalOptions)</AdditionalOptions>
+    </ClCompile>
+    <ClCompile Include="3rdparty\mbedtls\library\psa_crypto_ffdh.c">
+      <CompileAs>CompileAsC</CompileAs>
+      <WarningLevel>TurnOffAllWarnings</WarningLevel>
+      <AdditionalOptions>/bigobj /wd4703 %(AdditionalOptions)</AdditionalOptions>
+    </ClCompile>
+    <ClCompile Include="3rdparty\mbedtls\library\psa_crypto_hash.c">
+      <CompileAs>CompileAsC</CompileAs>
+      <WarningLevel>TurnOffAllWarnings</WarningLevel>
+      <AdditionalOptions>/bigobj /wd4703 %(AdditionalOptions)</AdditionalOptions>
+    </ClCompile>
+    <ClCompile Include="3rdparty\mbedtls\library\psa_crypto_mac.c">
+      <CompileAs>CompileAsC</CompileAs>
+      <WarningLevel>TurnOffAllWarnings</WarningLevel>
+      <AdditionalOptions>/bigobj /wd4703 %(AdditionalOptions)</AdditionalOptions>
+    </ClCompile>
+    <ClCompile Include="3rdparty\mbedtls\library\psa_crypto_pake.c">
+      <CompileAs>CompileAsC</CompileAs>
+      <WarningLevel>TurnOffAllWarnings</WarningLevel>
+      <AdditionalOptions>/bigobj /wd4703 %(AdditionalOptions)</AdditionalOptions>
+    </ClCompile>
+    <ClCompile Include="3rdparty\mbedtls\library\psa_crypto_random.c">
+      <CompileAs>CompileAsC</CompileAs>
+      <WarningLevel>TurnOffAllWarnings</WarningLevel>
+      <AdditionalOptions>/bigobj /wd4703 %(AdditionalOptions)</AdditionalOptions>
+    </ClCompile>
+    <ClCompile Include="3rdparty\mbedtls\library\psa_crypto_rsa.c">
+      <CompileAs>CompileAsC</CompileAs>
+      <WarningLevel>TurnOffAllWarnings</WarningLevel>
+      <AdditionalOptions>/bigobj /wd4703 %(AdditionalOptions)</AdditionalOptions>
+    </ClCompile>
+    <ClCompile Include="3rdparty\mbedtls\library\psa_crypto_se.c">
+      <CompileAs>CompileAsC</CompileAs>
+      <WarningLevel>TurnOffAllWarnings</WarningLevel>
+      <AdditionalOptions>/bigobj /wd4703 %(AdditionalOptions)</AdditionalOptions>
+    </ClCompile>
+    <ClCompile Include="3rdparty\mbedtls\library\psa_crypto_slot_management.c">
+      <CompileAs>CompileAsC</CompileAs>
+      <WarningLevel>TurnOffAllWarnings</WarningLevel>
+      <AdditionalOptions>/bigobj /wd4703 %(AdditionalOptions)</AdditionalOptions>
+    </ClCompile>
+    <ClCompile Include="3rdparty\mbedtls\library\psa_crypto_storage.c">
+      <CompileAs>CompileAsC</CompileAs>
+      <WarningLevel>TurnOffAllWarnings</WarningLevel>
+      <AdditionalOptions>/bigobj /wd4703 %(AdditionalOptions)</AdditionalOptions>
+    </ClCompile>
+    <ClCompile Include="3rdparty\mbedtls\library\psa_its_file.c">
+      <CompileAs>CompileAsC</CompileAs>
+      <WarningLevel>TurnOffAllWarnings</WarningLevel>
+      <AdditionalOptions>/bigobj /wd4703 %(AdditionalOptions)</AdditionalOptions>
+    </ClCompile>
+    <ClCompile Include="3rdparty\mbedtls\library\psa_util.c">
+      <CompileAs>CompileAsC</CompileAs>
+      <WarningLevel>TurnOffAllWarnings</WarningLevel>
+      <AdditionalOptions>/bigobj /wd4703 %(AdditionalOptions)</AdditionalOptions>
+    </ClCompile>
+    <ClCompile Include="3rdparty\mbedtls\library\ripemd160.c">
+      <CompileAs>CompileAsC</CompileAs>
+      <WarningLevel>TurnOffAllWarnings</WarningLevel>
+      <AdditionalOptions>/bigobj /wd4703 %(AdditionalOptions)</AdditionalOptions>
+    </ClCompile>
+    <ClCompile Include="3rdparty\mbedtls\library\rsa.c">
+      <CompileAs>CompileAsC</CompileAs>
+      <WarningLevel>TurnOffAllWarnings</WarningLevel>
+      <AdditionalOptions>/bigobj /wd4703 %(AdditionalOptions)</AdditionalOptions>
+    </ClCompile>
+    <ClCompile Include="3rdparty\mbedtls\library\rsa_alt_helpers.c">
+      <CompileAs>CompileAsC</CompileAs>
+      <WarningLevel>TurnOffAllWarnings</WarningLevel>
+      <AdditionalOptions>/bigobj /wd4703 %(AdditionalOptions)</AdditionalOptions>
+    </ClCompile>
+    <ClCompile Include="3rdparty\mbedtls\library\sha1.c">
+      <CompileAs>CompileAsC</CompileAs>
+      <WarningLevel>TurnOffAllWarnings</WarningLevel>
+      <AdditionalOptions>/bigobj /wd4703 %(AdditionalOptions)</AdditionalOptions>
+    </ClCompile>
+    <ClCompile Include="3rdparty\mbedtls\library\sha256.c">
+      <CompileAs>CompileAsC</CompileAs>
+      <WarningLevel>TurnOffAllWarnings</WarningLevel>
+      <AdditionalOptions>/bigobj /wd4703 %(AdditionalOptions)</AdditionalOptions>
+    </ClCompile>
+    <ClCompile Include="3rdparty\mbedtls\library\sha3.c">
+      <CompileAs>CompileAsC</CompileAs>
+      <WarningLevel>TurnOffAllWarnings</WarningLevel>
+      <AdditionalOptions>/bigobj /wd4703 %(AdditionalOptions)</AdditionalOptions>
+    </ClCompile>
+    <ClCompile Include="3rdparty\mbedtls\library\sha512.c">
+      <CompileAs>CompileAsC</CompileAs>
+      <WarningLevel>TurnOffAllWarnings</WarningLevel>
+      <AdditionalOptions>/bigobj /wd4703 %(AdditionalOptions)</AdditionalOptions>
+    </ClCompile>
+    <ClCompile Include="3rdparty\mbedtls\library\ssl_cache.c">
+      <CompileAs>CompileAsC</CompileAs>
+      <WarningLevel>TurnOffAllWarnings</WarningLevel>
+      <AdditionalOptions>/bigobj /wd4703 %(AdditionalOptions)</AdditionalOptions>
+    </ClCompile>
+    <ClCompile Include="3rdparty\mbedtls\library\ssl_ciphersuites.c">
+      <CompileAs>CompileAsC</CompileAs>
+      <WarningLevel>TurnOffAllWarnings</WarningLevel>
+      <AdditionalOptions>/bigobj /wd4703 %(AdditionalOptions)</AdditionalOptions>
+    </ClCompile>
+    <ClCompile Include="3rdparty\mbedtls\library\ssl_client.c">
+      <CompileAs>CompileAsC</CompileAs>
+      <WarningLevel>TurnOffAllWarnings</WarningLevel>
+      <AdditionalOptions>/bigobj /wd4703 %(AdditionalOptions)</AdditionalOptions>
+    </ClCompile>
+    <ClCompile Include="3rdparty\mbedtls\library\ssl_cookie.c">
+      <CompileAs>CompileAsC</CompileAs>
+      <WarningLevel>TurnOffAllWarnings</WarningLevel>
+      <AdditionalOptions>/bigobj /wd4703 %(AdditionalOptions)</AdditionalOptions>
+    </ClCompile>
+    <ClCompile Include="3rdparty\mbedtls\library\ssl_debug_helpers_generated.c">
+      <CompileAs>CompileAsC</CompileAs>
+      <WarningLevel>TurnOffAllWarnings</WarningLevel>
+      <AdditionalOptions>/bigobj /wd4703 %(AdditionalOptions)</AdditionalOptions>
+    </ClCompile>
+    <ClCompile Include="3rdparty\mbedtls\library\ssl_msg.c">
+      <CompileAs>CompileAsC</CompileAs>
+      <WarningLevel>TurnOffAllWarnings</WarningLevel>
+      <AdditionalOptions>/bigobj /wd4703 %(AdditionalOptions)</AdditionalOptions>
+    </ClCompile>
+    <ClCompile Include="3rdparty\mbedtls\library\ssl_ticket.c">
+      <CompileAs>CompileAsC</CompileAs>
+      <WarningLevel>TurnOffAllWarnings</WarningLevel>
+      <AdditionalOptions>/bigobj /wd4703 %(AdditionalOptions)</AdditionalOptions>
+    </ClCompile>
+    <ClCompile Include="3rdparty\mbedtls\library\ssl_tls.c">
+      <CompileAs>CompileAsC</CompileAs>
+      <WarningLevel>TurnOffAllWarnings</WarningLevel>
+      <AdditionalOptions>/bigobj /wd4703 %(AdditionalOptions)</AdditionalOptions>
+    </ClCompile>
+    <ClCompile Include="3rdparty\mbedtls\library\ssl_tls12_client.c">
+      <CompileAs>CompileAsC</CompileAs>
+      <WarningLevel>TurnOffAllWarnings</WarningLevel>
+      <AdditionalOptions>/bigobj /wd4703 %(AdditionalOptions)</AdditionalOptions>
+    </ClCompile>
+    <ClCompile Include="3rdparty\mbedtls\library\ssl_tls12_server.c">
+      <CompileAs>CompileAsC</CompileAs>
+      <WarningLevel>TurnOffAllWarnings</WarningLevel>
+      <AdditionalOptions>/bigobj /wd4703 %(AdditionalOptions)</AdditionalOptions>
+    </ClCompile>
+    <ClCompile Include="3rdparty\mbedtls\library\ssl_tls13_client.c">
+      <CompileAs>CompileAsC</CompileAs>
+      <WarningLevel>TurnOffAllWarnings</WarningLevel>
+      <AdditionalOptions>/bigobj /wd4703 %(AdditionalOptions)</AdditionalOptions>
+    </ClCompile>
+    <ClCompile Include="3rdparty\mbedtls\library\ssl_tls13_generic.c">
+      <CompileAs>CompileAsC</CompileAs>
+      <WarningLevel>TurnOffAllWarnings</WarningLevel>
+      <AdditionalOptions>/bigobj /wd4703 %(AdditionalOptions)</AdditionalOptions>
+    </ClCompile>
+    <ClCompile Include="3rdparty\mbedtls\library\ssl_tls13_keys.c">
+      <CompileAs>CompileAsC</CompileAs>
+      <WarningLevel>TurnOffAllWarnings</WarningLevel>
+      <AdditionalOptions>/bigobj /wd4703 %(AdditionalOptions)</AdditionalOptions>
+    </ClCompile>
+    <ClCompile Include="3rdparty\mbedtls\library\ssl_tls13_server.c">
+      <CompileAs>CompileAsC</CompileAs>
+      <WarningLevel>TurnOffAllWarnings</WarningLevel>
+      <AdditionalOptions>/bigobj /wd4703 %(AdditionalOptions)</AdditionalOptions>
+    </ClCompile>
+    <ClCompile Include="3rdparty\mbedtls\library\threading.c">
+      <CompileAs>CompileAsC</CompileAs>
+      <WarningLevel>TurnOffAllWarnings</WarningLevel>
+      <AdditionalOptions>/bigobj /wd4703 %(AdditionalOptions)</AdditionalOptions>
+    </ClCompile>
+    <ClCompile Include="3rdparty\mbedtls\library\timing.c">
+      <CompileAs>CompileAsC</CompileAs>
+      <WarningLevel>TurnOffAllWarnings</WarningLevel>
+      <AdditionalOptions>/bigobj /wd4703 %(AdditionalOptions)</AdditionalOptions>
+    </ClCompile>
+    <ClCompile Include="3rdparty\mbedtls\library\version.c">
+      <CompileAs>CompileAsC</CompileAs>
+      <WarningLevel>TurnOffAllWarnings</WarningLevel>
+      <AdditionalOptions>/bigobj /wd4703 %(AdditionalOptions)</AdditionalOptions>
+    </ClCompile>
+    <ClCompile Include="3rdparty\mbedtls\library\version_features.c">
+      <CompileAs>CompileAsC</CompileAs>
+      <WarningLevel>TurnOffAllWarnings</WarningLevel>
+      <AdditionalOptions>/bigobj /wd4703 %(AdditionalOptions)</AdditionalOptions>
+    </ClCompile>
+    <ClCompile Include="3rdparty\mbedtls\library\x509.c">
+      <CompileAs>CompileAsC</CompileAs>
+      <WarningLevel>TurnOffAllWarnings</WarningLevel>
+      <AdditionalOptions>/bigobj /wd4703 %(AdditionalOptions)</AdditionalOptions>
+    </ClCompile>
+    <ClCompile Include="3rdparty\mbedtls\library\x509_create.c">
+      <CompileAs>CompileAsC</CompileAs>
+      <WarningLevel>TurnOffAllWarnings</WarningLevel>
+      <AdditionalOptions>/bigobj /wd4703 %(AdditionalOptions)</AdditionalOptions>
+    </ClCompile>
+    <ClCompile Include="3rdparty\mbedtls\library\x509_crl.c">
+      <CompileAs>CompileAsC</CompileAs>
+      <WarningLevel>TurnOffAllWarnings</WarningLevel>
+      <AdditionalOptions>/bigobj /wd4703 %(AdditionalOptions)</AdditionalOptions>
+    </ClCompile>
+    <ClCompile Include="3rdparty\mbedtls\library\x509_crt.c">
+      <CompileAs>CompileAsC</CompileAs>
+      <WarningLevel>TurnOffAllWarnings</WarningLevel>
+      <AdditionalOptions>/bigobj /wd4703 %(AdditionalOptions)</AdditionalOptions>
+    </ClCompile>
+    <ClCompile Include="3rdparty\mbedtls\library\x509_csr.c">
+      <CompileAs>CompileAsC</CompileAs>
+      <WarningLevel>TurnOffAllWarnings</WarningLevel>
+      <AdditionalOptions>/bigobj /wd4703 %(AdditionalOptions)</AdditionalOptions>
+    </ClCompile>
+    <ClCompile Include="3rdparty\mbedtls\library\x509write.c">
+      <CompileAs>CompileAsC</CompileAs>
+      <WarningLevel>TurnOffAllWarnings</WarningLevel>
+      <AdditionalOptions>/bigobj /wd4703 %(AdditionalOptions)</AdditionalOptions>
+    </ClCompile>
+    <ClCompile Include="3rdparty\mbedtls\library\x509write_crt.c">
+      <CompileAs>CompileAsC</CompileAs>
+      <WarningLevel>TurnOffAllWarnings</WarningLevel>
+      <AdditionalOptions>/bigobj /wd4703 %(AdditionalOptions)</AdditionalOptions>
+    </ClCompile>
+    <ClCompile Include="3rdparty\mbedtls\library\x509write_csr.c">
+      <CompileAs>CompileAsC</CompileAs>
+      <WarningLevel>TurnOffAllWarnings</WarningLevel>
+      <AdditionalOptions>/bigobj /wd4703 %(AdditionalOptions)</AdditionalOptions>
+    </ClCompile>
+    <ClCompile Include="3rdparty\open62541\open62541.c">
+      <CompileAs>CompileAsC</CompileAs>
+      <WarningLevel>TurnOffAllWarnings</WarningLevel>
+      <AdditionalOptions>/bigobj /wd4703 %(AdditionalOptions)</AdditionalOptions>
+    </ClCompile>
+    <ClCompile Include="src\opcua\OpcUaServer.cpp" />
+    <ClCompile Include="src\opcua\OpcUaTagBridge.cpp" />
+    <ClCompile Include="src\opcua\OpcUaValueMap.cpp" />
+    <ClInclude Include="3rdparty\mbedtls\include\mbedtls\aes.h" />
+    <ClInclude Include="3rdparty\mbedtls\include\mbedtls\aria.h" />
+    <ClInclude Include="3rdparty\mbedtls\include\mbedtls\asn1.h" />
+    <ClInclude Include="3rdparty\mbedtls\include\mbedtls\asn1write.h" />
+    <ClInclude Include="3rdparty\mbedtls\include\mbedtls\base64.h" />
+    <ClInclude Include="3rdparty\mbedtls\include\mbedtls\bignum.h" />
+    <ClInclude Include="3rdparty\mbedtls\include\mbedtls\block_cipher.h" />
+    <ClInclude Include="3rdparty\mbedtls\include\mbedtls\build_info.h" />
+    <ClInclude Include="3rdparty\mbedtls\include\mbedtls\camellia.h" />
+    <ClInclude Include="3rdparty\mbedtls\include\mbedtls\ccm.h" />
+    <ClInclude Include="3rdparty\mbedtls\include\mbedtls\chacha20.h" />
+    <ClInclude Include="3rdparty\mbedtls\include\mbedtls\chachapoly.h" />
+    <ClInclude Include="3rdparty\mbedtls\include\mbedtls\check_config.h" />
+    <ClInclude Include="3rdparty\mbedtls\include\mbedtls\cipher.h" />
+    <ClInclude Include="3rdparty\mbedtls\include\mbedtls\cmac.h" />
+    <ClInclude Include="3rdparty\mbedtls\include\mbedtls\compat-2.x.h" />
+    <ClInclude Include="3rdparty\mbedtls\include\mbedtls\config_adjust_legacy_crypto.h" />
+    <ClInclude Include="3rdparty\mbedtls\include\mbedtls\config_adjust_legacy_from_psa.h" />
+    <ClInclude Include="3rdparty\mbedtls\include\mbedtls\config_adjust_psa_from_legacy.h" />
+    <ClInclude Include="3rdparty\mbedtls\include\mbedtls\config_adjust_psa_superset_legacy.h" />
+    <ClInclude Include="3rdparty\mbedtls\include\mbedtls\config_adjust_ssl.h" />
+    <ClInclude Include="3rdparty\mbedtls\include\mbedtls\config_adjust_x509.h" />
+    <ClInclude Include="3rdparty\mbedtls\include\mbedtls\config_psa.h" />
+    <ClInclude Include="3rdparty\mbedtls\include\mbedtls\constant_time.h" />
+    <ClInclude Include="3rdparty\mbedtls\include\mbedtls\ctr_drbg.h" />
+    <ClInclude Include="3rdparty\mbedtls\include\mbedtls\debug.h" />
+    <ClInclude Include="3rdparty\mbedtls\include\mbedtls\des.h" />
+    <ClInclude Include="3rdparty\mbedtls\include\mbedtls\dhm.h" />
+    <ClInclude Include="3rdparty\mbedtls\include\mbedtls\ecdh.h" />
+    <ClInclude Include="3rdparty\mbedtls\include\mbedtls\ecdsa.h" />
+    <ClInclude Include="3rdparty\mbedtls\include\mbedtls\ecjpake.h" />
+    <ClInclude Include="3rdparty\mbedtls\include\mbedtls\ecp.h" />
+    <ClInclude Include="3rdparty\mbedtls\include\mbedtls\entropy.h" />
+    <ClInclude Include="3rdparty\mbedtls\include\mbedtls\error.h" />
+    <ClInclude Include="3rdparty\mbedtls\include\mbedtls\gcm.h" />
+    <ClInclude Include="3rdparty\mbedtls\include\mbedtls\hkdf.h" />
+    <ClInclude Include="3rdparty\mbedtls\include\mbedtls\hmac_drbg.h" />
+    <ClInclude Include="3rdparty\mbedtls\include\mbedtls\lms.h" />
+    <ClInclude Include="3rdparty\mbedtls\include\mbedtls\mbedtls_config.h" />
+    <ClInclude Include="3rdparty\mbedtls\include\mbedtls\md.h" />
+    <ClInclude Include="3rdparty\mbedtls\include\mbedtls\md5.h" />
+    <ClInclude Include="3rdparty\mbedtls\include\mbedtls\memory_buffer_alloc.h" />
+    <ClInclude Include="3rdparty\mbedtls\include\mbedtls\net_sockets.h" />
+    <ClInclude Include="3rdparty\mbedtls\include\mbedtls\nist_kw.h" />
+    <ClInclude Include="3rdparty\mbedtls\include\mbedtls\oid.h" />
+    <ClInclude Include="3rdparty\mbedtls\include\mbedtls\pem.h" />
+    <ClInclude Include="3rdparty\mbedtls\include\mbedtls\pk.h" />
+    <ClInclude Include="3rdparty\mbedtls\include\mbedtls\pkcs12.h" />
+    <ClInclude Include="3rdparty\mbedtls\include\mbedtls\pkcs5.h" />
+    <ClInclude Include="3rdparty\mbedtls\include\mbedtls\pkcs7.h" />
+    <ClInclude Include="3rdparty\mbedtls\include\mbedtls\platform.h" />
+    <ClInclude Include="3rdparty\mbedtls\include\mbedtls\platform_time.h" />
+    <ClInclude Include="3rdparty\mbedtls\include\mbedtls\platform_util.h" />
+    <ClInclude Include="3rdparty\mbedtls\include\mbedtls\poly1305.h" />
+    <ClInclude Include="3rdparty\mbedtls\include\mbedtls\private_access.h" />
+    <ClInclude Include="3rdparty\mbedtls\include\mbedtls\psa_util.h" />
+    <ClInclude Include="3rdparty\mbedtls\include\mbedtls\ripemd160.h" />
+    <ClInclude Include="3rdparty\mbedtls\include\mbedtls\rsa.h" />
+    <ClInclude Include="3rdparty\mbedtls\include\mbedtls\sha1.h" />
+    <ClInclude Include="3rdparty\mbedtls\include\mbedtls\sha256.h" />
+    <ClInclude Include="3rdparty\mbedtls\include\mbedtls\sha3.h" />
+    <ClInclude Include="3rdparty\mbedtls\include\mbedtls\sha512.h" />
+    <ClInclude Include="3rdparty\mbedtls\include\mbedtls\ssl.h" />
+    <ClInclude Include="3rdparty\mbedtls\include\mbedtls\ssl_cache.h" />
+    <ClInclude Include="3rdparty\mbedtls\include\mbedtls\ssl_ciphersuites.h" />
+    <ClInclude Include="3rdparty\mbedtls\include\mbedtls\ssl_cookie.h" />
+    <ClInclude Include="3rdparty\mbedtls\include\mbedtls\ssl_ticket.h" />
+    <ClInclude Include="3rdparty\mbedtls\include\mbedtls\threading.h" />
+    <ClInclude Include="3rdparty\mbedtls\include\mbedtls\timing.h" />
+    <ClInclude Include="3rdparty\mbedtls\include\mbedtls\version.h" />
+    <ClInclude Include="3rdparty\mbedtls\include\mbedtls\x509.h" />
+    <ClInclude Include="3rdparty\mbedtls\include\mbedtls\x509_crl.h" />
+    <ClInclude Include="3rdparty\mbedtls\include\mbedtls\x509_crt.h" />
+    <ClInclude Include="3rdparty\mbedtls\include\mbedtls\x509_csr.h" />
+    <ClInclude Include="3rdparty\mbedtls\include\psa\build_info.h" />
+    <ClInclude Include="3rdparty\mbedtls\include\psa\crypto.h" />
+    <ClInclude Include="3rdparty\mbedtls\include\psa\crypto_adjust_auto_enabled.h" />
+    <ClInclude Include="3rdparty\mbedtls\include\psa\crypto_adjust_config_dependencies.h" />
+    <ClInclude Include="3rdparty\mbedtls\include\psa\crypto_adjust_config_key_pair_types.h" />
+    <ClInclude Include="3rdparty\mbedtls\include\psa\crypto_adjust_config_synonyms.h" />
+    <ClInclude Include="3rdparty\mbedtls\include\psa\crypto_builtin_composites.h" />
+    <ClInclude Include="3rdparty\mbedtls\include\psa\crypto_builtin_key_derivation.h" />
+    <ClInclude Include="3rdparty\mbedtls\include\psa\crypto_builtin_primitives.h" />
+    <ClInclude Include="3rdparty\mbedtls\include\psa\crypto_compat.h" />
+    <ClInclude Include="3rdparty\mbedtls\include\psa\crypto_config.h" />
+    <ClInclude Include="3rdparty\mbedtls\include\psa\crypto_driver_common.h" />
+    <ClInclude Include="3rdparty\mbedtls\include\psa\crypto_driver_contexts_composites.h" />
+    <ClInclude Include="3rdparty\mbedtls\include\psa\crypto_driver_contexts_key_derivation.h" />
+    <ClInclude Include="3rdparty\mbedtls\include\psa\crypto_driver_contexts_primitives.h" />
+    <ClInclude Include="3rdparty\mbedtls\include\psa\crypto_extra.h" />
+    <ClInclude Include="3rdparty\mbedtls\include\psa\crypto_legacy.h" />
+    <ClInclude Include="3rdparty\mbedtls\include\psa\crypto_platform.h" />
+    <ClInclude Include="3rdparty\mbedtls\include\psa\crypto_se_driver.h" />
+    <ClInclude Include="3rdparty\mbedtls\include\psa\crypto_sizes.h" />
+    <ClInclude Include="3rdparty\mbedtls\include\psa\crypto_struct.h" />
+    <ClInclude Include="3rdparty\mbedtls\include\psa\crypto_types.h" />
+    <ClInclude Include="3rdparty\mbedtls\include\psa\crypto_values.h" />
+    <ClInclude Include="3rdparty\mbedtls\library\aesce.h" />
+    <ClInclude Include="3rdparty\mbedtls\library\aesni.h" />
+    <ClInclude Include="3rdparty\mbedtls\library\alignment.h" />
+    <ClInclude Include="3rdparty\mbedtls\library\base64_internal.h" />
+    <ClInclude Include="3rdparty\mbedtls\library\bignum_core.h" />
+    <ClInclude Include="3rdparty\mbedtls\library\bignum_core_invasive.h" />
+    <ClInclude Include="3rdparty\mbedtls\library\bignum_internal.h" />
+    <ClInclude Include="3rdparty\mbedtls\library\bignum_mod.h" />
+    <ClInclude Include="3rdparty\mbedtls\library\bignum_mod_raw.h" />
+    <ClInclude Include="3rdparty\mbedtls\library\bignum_mod_raw_invasive.h" />
+    <ClInclude Include="3rdparty\mbedtls\library\block_cipher_internal.h" />
+    <ClInclude Include="3rdparty\mbedtls\library\bn_mul.h" />
+    <ClInclude Include="3rdparty\mbedtls\library\chacha20_internal.h" />
+    <ClInclude Include="3rdparty\mbedtls\library\check_crypto_config.h" />
+    <ClInclude Include="3rdparty\mbedtls\library\cipher_invasive.h" />
+    <ClInclude Include="3rdparty\mbedtls\library\cipher_wrap.h" />
+    <ClInclude Include="3rdparty\mbedtls\library\common.h" />
+    <ClInclude Include="3rdparty\mbedtls\library\constant_time_impl.h" />
+    <ClInclude Include="3rdparty\mbedtls\library\constant_time_internal.h" />
+    <ClInclude Include="3rdparty\mbedtls\library\ctr.h" />
+    <ClInclude Include="3rdparty\mbedtls\library\debug_internal.h" />
+    <ClInclude Include="3rdparty\mbedtls\library\ecp_internal_alt.h" />
+    <ClInclude Include="3rdparty\mbedtls\library\ecp_invasive.h" />
+    <ClInclude Include="3rdparty\mbedtls\library\entropy_poll.h" />
+    <ClInclude Include="3rdparty\mbedtls\library\lmots.h" />
+    <ClInclude Include="3rdparty\mbedtls\library\md_psa.h" />
+    <ClInclude Include="3rdparty\mbedtls\library\md_wrap.h" />
+    <ClInclude Include="3rdparty\mbedtls\library\mps_common.h" />
+    <ClInclude Include="3rdparty\mbedtls\library\mps_error.h" />
+    <ClInclude Include="3rdparty\mbedtls\library\mps_reader.h" />
+    <ClInclude Include="3rdparty\mbedtls\library\mps_trace.h" />
+    <ClInclude Include="3rdparty\mbedtls\library\padlock.h" />
+    <ClInclude Include="3rdparty\mbedtls\library\pk_internal.h" />
+    <ClInclude Include="3rdparty\mbedtls\library\pk_wrap.h" />
+    <ClInclude Include="3rdparty\mbedtls\library\pkwrite.h" />
+    <ClInclude Include="3rdparty\mbedtls\library\psa_crypto_aead.h" />
+    <ClInclude Include="3rdparty\mbedtls\library\psa_crypto_cipher.h" />
+    <ClInclude Include="3rdparty\mbedtls\library\psa_crypto_core.h" />
+    <ClInclude Include="3rdparty\mbedtls\library\psa_crypto_core_common.h" />
+    <ClInclude Include="3rdparty\mbedtls\library\psa_crypto_driver_wrappers.h" />
+    <ClInclude Include="3rdparty\mbedtls\library\psa_crypto_driver_wrappers_no_static.h" />
+    <ClInclude Include="3rdparty\mbedtls\library\psa_crypto_ecp.h" />
+    <ClInclude Include="3rdparty\mbedtls\library\psa_crypto_ffdh.h" />
+    <ClInclude Include="3rdparty\mbedtls\library\psa_crypto_hash.h" />
+    <ClInclude Include="3rdparty\mbedtls\library\psa_crypto_invasive.h" />
+    <ClInclude Include="3rdparty\mbedtls\library\psa_crypto_its.h" />
+    <ClInclude Include="3rdparty\mbedtls\library\psa_crypto_mac.h" />
+    <ClInclude Include="3rdparty\mbedtls\library\psa_crypto_pake.h" />
+    <ClInclude Include="3rdparty\mbedtls\library\psa_crypto_random.h" />
+    <ClInclude Include="3rdparty\mbedtls\library\psa_crypto_random_impl.h" />
+    <ClInclude Include="3rdparty\mbedtls\library\psa_crypto_rsa.h" />
+    <ClInclude Include="3rdparty\mbedtls\library\psa_crypto_se.h" />
+    <ClInclude Include="3rdparty\mbedtls\library\psa_crypto_slot_management.h" />
+    <ClInclude Include="3rdparty\mbedtls\library\psa_crypto_storage.h" />
+    <ClInclude Include="3rdparty\mbedtls\library\psa_util_internal.h" />
+    <ClInclude Include="3rdparty\mbedtls\library\rsa_alt_helpers.h" />
+    <ClInclude Include="3rdparty\mbedtls\library\rsa_internal.h" />
+    <ClInclude Include="3rdparty\mbedtls\library\ssl_ciphersuites_internal.h" />
+    <ClInclude Include="3rdparty\mbedtls\library\ssl_client.h" />
+    <ClInclude Include="3rdparty\mbedtls\library\ssl_debug_helpers.h" />
+    <ClInclude Include="3rdparty\mbedtls\library\ssl_misc.h" />
+    <ClInclude Include="3rdparty\mbedtls\library\ssl_tls13_invasive.h" />
+    <ClInclude Include="3rdparty\mbedtls\library\ssl_tls13_keys.h" />
+    <ClInclude Include="3rdparty\mbedtls\library\threading_internal.h" />
+    <ClInclude Include="3rdparty\mbedtls\library\x509_internal.h" />
+    <ClInclude Include="3rdparty\mbedtls\mb_user_config.h" />
+    <ClInclude Include="3rdparty\open62541\open62541.h" />
+    <ClInclude Include="src\opcua\OpcUaServer.h" />
+    <ClInclude Include="src\opcua\OpcUaTagBridge.h" />
+    <ClInclude Include="src\opcua\OpcUaValueMap.h" />
+    <QtMoc Include="src\opcua\OpcUaServer.h" />
   </ItemGroup>
 </Project>

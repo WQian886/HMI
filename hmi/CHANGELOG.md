@@ -1,6 +1,39 @@
 # CHANGELOG
 
-> 最后核对：**2026-11-11**（本轮：**G-31** —— 判据跟环境【彻底脱钩】：
+> ★ 2026-11-12:原先 19 段同名 `## [Unreleased]` 已合并成【一个】`## [Unreleased]`,
+> 段落之间用 `### ▸ <日期>` 分隔 —— 正文一字未删、未移、未改,只动了标题层级。
+>
+> 最后核对：**2026-11-17**（本轮：**G-42** —— 让两个**独立裁判**不再腐烂：
+> 它们要第三方包，而 CI 的"构建期零网络、零 Python"里本来没有它们的位置
+> ⇒ 它们只存在于文档里 ⇒ 裁判自己坏了（依赖升级、接口变了）没人知道；
+> ⇒ 补一条命令 `scripts/run_independent_judges.ps1`（一条命令跑完两个裁判）
+> + 一条判据 `scripts/check_judge_registry.py`（守"裁判被调用、runner 在 CI 里、
+> 退出码 1 当红 2 当黄"，ctest 目标 `tst_JudgeRegistry`；
+> 它的负向对照 5 组收在 `scripts/negctl_judge_registry.py`，
+> 登记成 `tst_JudgeRegistryNegCtl` —— 它只改临时副本，不碰工作区）
+> + 把 runner 接进 `.github/workflows/build.yml`；
+> 顺带统一退出码语义（"程序没起来"从 1=缺陷 改成 2=环境没准备好）——
+> 不然 CI 上"Qt DLL 没找到"就是一条**假红**；
+> 全套重跑：**132/132**（92~95 秒 —— 三次实测 94.70 / 92.00 / 92.59）；
+> runner 端到端 **PASS 12 + PASS 23**（退出码 0）；
+> 负向对照 **5 组**全部按预期变红；
+> ⚠️ 本轮**未 commit、未 push**（用户明确要求"先不提交，直接做 G"）；
+> ★ 同日上一轮：**2026-11-17**（**G-41** —— 我们对外发布的 OpenAPI 文档
+> **整份不是合法的 OpenAPI 3.0**（每个响应都把 Schema Object 直接塞在
+> 媒体类型那一层）+ 一个端点的媒体类型对不上（`/api/v1/docs` 回的是 HTML）；
+> 是用**独立的** OpenAPI 校验器（`openapi-spec-validator`）当场抓出来的 ⇒
+> 已修 + 已补四条判据 + 已加两组负向对照；
+> 全套重跑：**130/130**（92.51 秒）；`scripts/openapi_contract_check.py` **PASS 23 项**；
+> ⚠️ 本轮**未 commit、未 push**（用户明确要求“先不提交，直接做 G”）；
+> ★ 上一轮：**2026-11-16**（**G-37** —— 阶段 G 收口：**G1 OPC UA Server**
+> （open62541 1.5.10 合并版 vendor 进仓库）+ **G2/G3 REST API**（读 + Bearer Token 写）
+> + **G4 OpenAPI 3.0 / Swagger UI**；★ **两条构建路径第一次同时绿**
+> —— CMake `ctest` **130/130**（89.59 秒）+ MSBuild `hmi.vcxproj`
+> **Debug / Release 两个配置都 exit=0**；
+> 负向对照：阶段 G **16 组**（REST 8 + OPC UA 8），全部按预期变红；
+> 还原后源文件【逐字节一致】（SHA256 对得上）；
+> ⚠️ 本轮**未 commit、未 push**（用户明确要求“先不提交，直接做 G”）；
+> ★ 上一轮：**2026-11-11**（**G-31** —— 判据跟环境【彻底脱钩】：
 > 六条"判据的结论取决于这台机器"的缺陷 —— 扫描范围看**绝对路径**（仓库住在
 > `build*` 祖先目录下 ⇒ 整仓扫不到、还报绿）/ 判定看**中文**（控制台代码页
 > 一变、同一份仓库结论相反）/ `.ps1` 的**落盘形态**从来没有任何东西执行过 /
@@ -91,8 +124,297 @@
 > `out/build/debug2`；**MSBuild 那条路也真编过一次**（`x64\Debug\hmi.exe`,
 > moc 产物 76→71,0 字节空文件清零））
 
-## [Unreleased] - 2026-11-11
+## [Unreleased]
 
+### ▸ 2026-11-17
+### fix(rest): G-41 —— 我们对外发布的 OpenAPI 文档【整份不是合法的 OpenAPI 3.0】+ 一个端点的媒体类型对不上
+
+> ★ 详见 `docs/现状.md` 第七节【G-41】。
+
+★ 现象:拿**独立的** OpenAPI 3.0 校验器(`openapi-spec-validator`)看我们自己的文档
+  ⇒ 当场抓出两处:
+  ① **整份文档不合法** —— 每个响应都把 **Schema Object 直接塞在媒体类型那一层**:
+     `{'content': {'application/json': {'$ref': '#/components/schemas/AlarmRecordList'}}, ...}
+      is not valid under any of the given schemas`
+     根因:OpenAPI 3.0 里 `content` 的结构是
+     `"content": { "application/json": { "schema": { ... } } }`
+     —— 媒体类型那一层是 **Media Type Object**(只有 schema / example / examples / encoding),
+     body 的形状要写在它的 `schema` 字段里。我们原来写的是
+     `content.insert("application/json", schema)` ⇒ 把 Schema Object 当成了 Media Type Object。
+     ⇒ 后果:独立的校验器判它**不合法**;而且**按它生成出来的客户端拿不到响应体的类型**。
+  ② `GET /api/v1/docs` 文档写的是 `application/json`,**真程序回的是 `text/html; charset=utf-8`**
+     ⇒ 按文档写出来的客户端会在**那个端点上**直接 `JSON.parse` 一段 HTML ⇒ 炸;
+     而**别的端点全对** ⇒ 极难排查。
+
+★ 修法
+  `hmi/src/rest/OpenApiDoc.cpp`:新增 `respEntryMedia(media, desc, schema)`,
+  统一产出 `{"schema": schema}`;`respEntry()` 改调它;
+  `/api/v1/docs` 改用 `respEntryMedia("text/html", ...)`。
+
+★ 判据(两层)
+  ① **仓库内、不依赖第三方**(所以每次 CI 都能跑):
+     `RestServer` 新增 `registeredMediaTypes()`(每条路由**实际**会回的媒体类型);
+     `tst_OpenApiDoc` 加四条判据:`doc_paths_matchTheServerRoutes` /
+     `doc_mediaTypes_matchTheServerRoutes` /
+     `doc_responseMediaTypeObjectsHaveSchema`(每个 `content[media]` 都得有 `schema`,
+     且不许出现 `type/properties/required/items/$ref`)/
+     `doc_everyResponseHasDescription`。
+  ② **独立裁判**(依赖第三方,留成脚本):
+     `scripts/openapi_contract_check.py` —— `openapi-spec-validator` 校验整份文档
+     + `jsonschema` 把**真程序**(`hmi.exe`)每个响应的 body
+     按文档里的 schema 验一遍(12 条端点 + 无 token 变体 + 非法/合法查询参数)
+     ⇒ **PASS 23 项**。
+
+★ 负向对照
+  `scripts/negctl_stage_g_rest.py` 加两组变异:
+  M9 = 把 schema 直接塞在媒体类型那一层(= G-41 的错法);
+  M10 = 把 `/api/v1/docs` 的媒体类型写成 `application/json`。
+  ⇒ **十组全红**,还原后源文件**逐字节一致**(SHA256 对得上)。
+  ★ 另跑了一次**定点**对照:直接跑 `tst_OpenApiDoc.exe` 看**哪几条**判据红了
+    ⇒ M9 **恰好**只让 `doc_responseMediaTypeObjectsHaveSchema` 变红,
+      M10 **恰好**只让 `doc_mediaTypes_matchTheServerRoutes` 变红,其余全绿。
+
+★ 本轮实测(2026-11-17,本机)
+  全套 `ctest` **130/130**(92.51 秒);
+  `scripts/openapi_contract_check.py` **PASS 23 项**;
+  `scripts/opcua_indep_check.py` **PASS 12 项**(G-39 那条没被这次改动碰坏)。
+  ⚠️ 本轮**未 commit、未 push**(用户明确要求“先不提交，直接做 G”)。
+
+### fix(ci): G-42 —— 独立裁判会【腐烂】:一条命令 + 一条判据 + CI 里真跑
+
+> ★ 详见 `docs/现状.md` 第七节【G-42】。
+
+★ 现象:G-39 / G-41 各补了一个**独立裁判**(asyncua 打真程序 /
+  `openapi-spec-validator` 核对文档),两个都抓到过真 bug ⇒ 它们**确实灵**。
+  ★ 但"灵"和"一直在跑"是两件事 ★
+  它们要第三方包,装在**空目录**里用 `--pkg-dir` 指进去 ——
+  而本仓库的 CI 是"构建期零网络、零 Python、零构建依赖"
+  ⇒ **流水线里本来没有它们的位置** ⇒ 它们只存在于文档里 ⇒ 会腐烂
+  (裁判自己坏了没人知道,直到下一次真出事才发现它早就不灵了)。
+
+★ 处置(三件凑齐)
+  ① **一条命令** `scripts/run_independent_judges.ps1`:
+     自动找 `hmi.exe`、自动找 Qt 的 bin(`Qt6Core.dll` 找不到就**提前**退 2)、
+     把 `asyncua` / `openapi-spec-validator` / `jsonschema` 装进
+     **空目录** `.scratch\judge_pkgs`(`--target` + `--upgrade`)、跑两个裁判。
+  ② **退出码三档**:
+     `0` = 全过 / `1` = 【有判据没过】= **缺陷** / `2` = 【环境没准备好】= **不是**缺陷。
+     ⇒ CI 里 1 一定红,2 只发 `::warning::` —— "这台机器没装包"不等于"代码坏了"。
+  ③ **CI 里真跑**:`.github/workflows/build.yml` 加
+     `actions/setup-python@v5`(3.12)+ 跑 runner,1 → `::error::`,2 → `::warning::`。
+
+★ 顺带修的一处【退出码语义不一致】
+  两个裁判原来把"程序没起来(端口一直没开)"退成 **1** ⇒ 流水线会把它当成缺陷。
+  程序没起来是**环境**问题,不是**契约**问题 ⇒ 改成退 **2** + 机器可读标记 `[NO-PORT]`。
+
+★ 判据 `scripts/check_judge_registry.py`(ctest 目标 `tst_JudgeRegistry`)
+  定的规矩跟 `check_negctl_registry.py` 同族(**不许【既不跑也不说】**):
+  裁判要写机器可读的声明(`# JUDGE:` / `# JUDGE-CLI:` / `# JUDGE-EXIT:`)→
+  必须被 runner 调用 → runner 必须在 `build.yml` 里 →
+  `build.yml` 必须区分红(1)与黄(2)→ **这条判据自己**也必须登记进 ctest。
+  另:文件名长得像裁判却没声明的脚本 ⇒ 红;一个裁判都没找到 ⇒ 红。
+
+★ 负向对照(五组,实测 —— 判据自带 `--root`,拿一份**临时副本**做,不动工作区)
+  M1 去掉 runner 对一个裁判的引用 / M2 去掉 workflow 对 runner 的引用 /
+  M3 去掉 `# JUDGE-CI` 声明 / M4 新加一个没声明的裁判状脚本 /
+  M5 去掉本判据自己的 ctest 登记
+  ⇒ **五组全部按预期变红,且恰好红在预期的那一条上**。
+
+★ 本轮实测(2026-11-17,本机)
+  全套 `ctest` **132/132**(92~95 秒 —— 三次实测 94.70 / 92.00 / 92.59);
+  runner 端到端 **PASS 12 + PASS 23**,退出码 **0**;
+  runner 的三条"环境没准备好"路径一律退出码 **2**。
+  ⚠️ 本轮**未 commit、未 push**(用户明确要求"先不提交,直接做 G")。
+  ⚠️ CI 里那一步**还没在真机上跑过**(推远端需要用户许可)——
+     这是本轮留下的唯一新口子,已写进 `docs/阶段G_从这里继续.md` 第 5 节。
+
+### docs: `docs/现状.md` 第六节「环境与构建」重写 —— 三个过期点改成实测值
+
+★ 本轮(2026-11-17)实测:VS 安装版本 **18.9.12120.119** / MSBuild **18.9.1.35102** /
+`cl` **19.51.36256** / SDK **10.0.26100.0**(装在 `D:\Windows Kits\10`)。
+
+★ 三处过期点已改:
+① **「⚠ VS 2026 的 ucrt 坑」那段现在复现不了** —— `vcvars64.bat` 跑完后的
+   `INCLUDE`/`LIB` **已经含 ucrt**;原文给的 `C:\Program Files (x86)\Windows Kits\10\...`
+   路径**本机不存在**;`hmi/hmi.vcxproj.user` 里**也没有**那段覆盖(而且它被 gitignore)。
+   ⇒ 该段降级为「历史现象」,并写清真要再遇到 C1083 该怎么查。
+② **`vcvars64.bat` 那行 `'vswhere.exe' is not recognized`** 定位到
+   `VsDevCmd.bat:180-181`(裸调 vswhere + 本机 `NoDefaultCurrentDirectoryInExePath=1`)
+   ⇒ **无害**(只影响打印 VS 版本那一行)。
+③ **exe 字节数不是不变量**:同一天、同源码、同 vcxproj,Debug 给过 **26,604,544** 与
+   **26,607,616** 两个值(增量链接 vs 干净重建)⇒ 文档里 `26,604,544 / 13,086,720`
+   已改成可复现的 **26,607,616 / 13,088,256**,并写明「字节数不能当判据」。
+
+★ 顺带补齐:四条构建入口(命令 → 产物落哪)、工具链唯一权威 `scripts/toolchain.ps1`、
+两条构建路径的 Qt 模块**登记不一致**(vcxproj 有 SerialPort/WebSockets,CMake 没有)、
+`ctest -N` 目标数 **132**(以实时数为准)。
+⚠️ 本轮**未 commit、未 push**。
+
+### ▸ 2026-11-16
+### feat: G-37 —— 阶段 G 收口:G1 OPC UA Server + G2/G3 REST API + G4 OpenAPI 3.0
+
+> ★ 详见 `docs/现状.md` 第七节【G-37】。
+
+★ 本轮做了什么
+  **G2/G3 · REST API**(`src/rest/`,基于 `QHttpServer`):9 条路由,默认 `127.0.0.1:8080`;
+  写端点 `POST /api/v1/tags/{name}/value` 走 **Bearer Token**(哈希 + 可吊销 + 可过期)。
+  **G4 · OpenAPI 3.0**:`GET /api/v1/openapi.json` + `GET /api/v1/docs`(Swagger UI);
+  判据 `tst_OpenApiDoc` 拿**真实路由表**跟文档逐条比对(文档漂移就红)。
+  **G1 · OPC UA Server**(`src/opcua/`,open62541 1.5.10 合并版):默认 `127.0.0.1:4840`,
+  节点树 `Objects/QianWei HMI/Tags/<点位名>` + `GetTags` / `GetActiveAlarms` 两个 Method;
+  写跟 REST **共用同一个写闸**(`src/plc/VariableWriteRequest.h`)=> 一条规则、两个入口,不可能漂。
+
+★ 第三方件 vendor 进仓库(两份)
+  `hmi/3rdparty/open62541/`(1.5.10 合并版,**打了 Windows 补丁**的那一份)
+  + `hmi/3rdparty/mbedtls/`(3.6.7,裁剪过的 `mb_user_config.h`)。
+  ⇒ 构建期**零网络、零 Python、零构建依赖**。
+  ⇒ 新增 `scripts/check_opcua_vendor.py`(ctest 目标 `tst_OpcUaVendor`)守着
+    "入库的是不是【能编的那一份】",并断言主工程与测试工程**共用同一份** `hmi/cmake/OpcUa.cmake`。
+
+★ 两条构建路径第一次同时绿
+  CMake:`ctest` **130 个目标 130 通过**(89.59 秒);
+  MSBuild(`hmi/hmi.vcxproj`):**Debug / Release 两个配置都 exit=0**
+  (`hmi.exe` 26,604,544 / 13,086,720 字节)。
+  ⇒ 顺带补齐 vcxproj 里 **281 条**登记(含第三方的 **110 个 `.c`**),
+    并修掉 `sync_vcxproj.py` 的一个前缀规则 bug(把 `build_info.h` 当成构建目录跳过 ⇒ 报告说有、`--apply` 却不干)。
+  ⇒ 新增 **`build_msbuild.ps1`** —— VS 那条路原来**没有入口脚本**(只能靠一次性的 bat),
+    现在默认 **Debug + Release 两个配置都编**;`scripts/toolchain.ps1` 里补了 `MSBuild` 的路径解析。
+
+★ 顺带修掉一个【只有 Release 才暴露】的编译事故
+  阶段 G 把第三方源码写进 vcxproj 那天,MSBuild 的 **Release 是红的**(Debug 一直是绿的):
+  `error C4703`(使用了可能未初始化的本地指针变量"ctx")×6 + `LINK : fatal error LNK1257`。
+  根因:Release 带 `/O2 /GL` ⇒ 跨过程数据流分析把 C4703 从 `/W4` 警告**升级成 error**;
+  而这条警告是真的(open62541 的 `getNodeContext()` 在节点不存在时**不写出参**)。
+  ⇒ 第三方 `.c` 统一加 `/wd4703`(**不改上游** —— 改了会破 `check_opcua_vendor.py` 的哈希门禁)。
+
+★ 负向对照
+  `scripts/negctl_stage_g_rest.py` **8 组** + `scripts/negctl_stage_g_opcua.py` **8 组**
+  ⇒ **16 组全部按预期变红**;还原后源文件**逐字节一致**(SHA256 对得上)。
+
+★ 被负向对照逼出来的真 bug
+  `toUaVariant` 用 `QVariant::canConvert(QMetaType::Float)` 判"是不是数值" ——
+  而 **`canConvert(QString → Float) 是真的为 true** ⇒ 字符串 `"abc"` 被静默装成 `0.0`,**不报错**。
+  ⇒ 改成白名单(`isNumericSource`:只认数值 / 布尔)+ 每个整型显式范围检查(越界即拒 —— 截断就是回绕)。
+
+★ 修掉一条【只有 CI 才暴露】的缺陷(G-38)
+  `tst_OpcUaVendor` 判 `open62541.h` 的 SHA256 —— 本机永远绿,**推上去必红**。
+  根因:仓库 `core.autocrlf=true`,而 vendor 文件是【纯 LF】(没有 NUL ⇒ git 认它是文本)
+  ⇒ **CI 上 checkout 会把它写成 CRLF** ⇒ 按字节算的哈希必然对不上。
+  实测(CI 式 checkout):2,838,161 → 2,885,950 字节,SHA256 `0A66CA92…` → `02895E03…`。
+  ⇒ ① `.gitattributes` 给两个 vendor 目录标 `-text`(按字节入库,checkout 不改字节);
+    ② 哈希判据改成【行尾无关】(内容一致就算过;内容改一个字节照样红);
+    ③ 判据自带自检(只改行尾结论不变 / 改内容判据变红)—— 这条判据自己也能被证伪。
+
+★ 新增 `build_ci_sim.ps1` —— 照抄 CI 的四行命令,在本机【从零】构建一次
+  阶段 G 的验证一直是【增量】,而 CI 每次都是【从零】⇒
+  "本地绿"证明不了"第三方那 110 个 `.c` 从零编得过"。
+  实测(本机,2026-11-16):主程序 29.1 秒 + 测试 104.4 秒 + `ctest` 130/130(90.9 秒),全绿。
+  ★ **2026-11-17 又从零跑了一遍**(带全部未提交的阶段 G 代码,132 个目标):
+  主程序 28.8 秒 + 测试 106 秒 + `ctest` **132/132(93.24 秒)**,全绿,退出码 0。
+
+★ 要说清楚的一条
+  UaExpert 的**手动**验证本轮**没做**(这台机器上没装 UaExpert,本轮也不做 GUI 自动化)。
+  自动化替代是"真 open62541 客户端连真服务器"(`tst_OpcUaServer`)+ `scripts/rest_smoke.py`。
+  ⚠️ 本轮**未 commit、未 push**(用户明确要求"先不提交,直接做 G")。
+
+### ▸ 2026-11-16
+### fix(opcua): G-39 —— 真实客户端写的报文带源时间戳 ⇒ 我们把**每一次**远程写都拒了
+
+> ★ 详见 `docs/现状.md` 第七节【G-39】。
+
+★ 现象
+  UaExpert 这台机器上没装 ⇒ 一直没人用【真的第三方客户端】连过。
+  改用 **asyncua**(纯 Python、跟 open62541 毫无血缘的 OPC UA 实现)当客户端,
+  连**真的 `hmi.exe`** ⇒ 写点位直接被拒:
+      BadWriteNotSupported: The server does not support writing the
+      combination of value, status and timestamps provided.
+  ⇒ 【每一次远程写都被拒】—— 不是"某个点位写不进去",是"全部写不进去"。
+
+★ 根因
+  真实客户端(UaExpert / asyncua / .NET / Python 各家栈)写的时候都会带 `SourceTimestamp = now`;
+  而 open62541 在**框架层**判"客户端带了非零 SourceTimestamp 且节点的 AccessLevel
+  没有 TIMESTAMPWRITE 位 ⇒ BadWriteNotSupported"。
+  我们给可写点位发的 accessLevel 只有 `READ | WRITE` ⇒ **少了 TIMESTAMPWRITE 位**
+  ⇒ 框架层就把写挡掉了,连"写进去的值对不对"都轮不到谈。
+
+★ 为什么仓库自己的判据看不见
+  `tst_OpcUaServer` 用的是 **open62541 的客户端**(`UA_Client_writeValueAttribute`),
+  它【不带源时间戳】⇒ 框架那一条判据根本不触发 ⇒ 测试全绿。
+  ★ 这不是"测试写得不够细",是【同一套实现自己跟自己说话】——
+    编码 / 解码上的系统性错误在同一个库的两端【一模一样地错】⇒ 假绿。
+
+★ 处置
+  ① 可写点位的 accessLevel 加 `UA_ACCESSLEVELMASK_TIMESTAMPWRITE`
+     (`src/opcua/OpcUaServer.cpp` 的 `addTagNode`)。
+     ★ 声明"可以写时间戳"却**不采用**它 —— 值的来源是 PLC / Variable,不是客户端,
+       时间戳由服务器说了算;这是 OPC UA 里常见的做法。
+     ★ 只读点位【不加】:它连 WRITE 都没有,框架会先回 BadNotWritable
+       (顺序在时间戳那条判据之前),语义正好是"这个点位不能写"。
+  ② 写闸那层不用改:写回调本来就只取 `value->value`,时间戳直接忽略。
+
+★ 判据(三条,都要能变红)
+  · `tst_OpcUaServer::writeWithSourceTimestampIsAccepted`
+    —— 原始 Write 请求 + 非零 SourceTimestamp ⇒ 必须 Good
+    (便利 API 附不上源时间戳 ⇒ 用它写就永远测不到这一族);
+  · `tst_OpcUaServer::writeWithSourceTimestampToReadOnlyTagIsRejected`
+    —— 同样带时间戳写只读点位 ⇒ 必须 **BadNotWritable**(不是 BadWriteNotSupported —— 顺序不能反);
+  · ★ 新增 **`scripts/opcua_indep_check.py`** —— 用**另一个 OPC UA 实现**(asyncua)当客户端,
+    打**真的 `hmi.exe`**,12 项检查(连接 / namespace / 浏览 / 读 / 写 /
+    **REST 跨通道读回** / 只读被拒 / 不存在被拒 / 拒完还活着)。
+    ⇒ 不需要装 UaExpert 就能拿到"别的实现看得懂我们"这份证据。
+
+★ 负向对照(实测)
+  把 TIMESTAMPWRITE 位去掉再编一遍 ⇒ **恰好一条**判据变红
+  (`writeWithSourceTimestampIsAccepted`),其余 11 条全绿
+  ⇒ 判据钉得住、没误伤;还原后全绿。
+
+★ 实测(2026-11-16,本机)
+  `tst_OpcUaServer` 12 条全过(11.86 秒);全量 `ctest` **130/130**(92.77 秒);
+  `scripts/opcua_indep_check.py` **PASS 12 项**(asyncua 2.1.0)。
+
+★ 一句话教训
+  **"自己跟自己说话"证明不了"别人听得懂"。**
+  协议类的活儿,至少要有一份**独立实现**当对端。
+
+### ▸ 2026-11-16
+### fix(test): G-40 —— 本机的 `ctest --output-on-failure` 对 Qt Test 目标【看不到失败原因】
+
+> ★ 详见 `docs/现状.md` 第七节【G-40】。
+
+★ 现象
+  一个 Qt Test 失败时,`ctest` 只印一行 `***Failed`,**一个字的原因都没有**:
+  直接跑 `tst_TagDto.exe` 控制台是空的;`cmd` 重定向到文件是 0 字节。
+  ⇒ 每次失败都变成一次猜谜。
+  (Linux 上没这个行为 ⇒ **CI 的日志一直有细节**,只有本机瞎。)
+
+★ 根因(实测)
+  Qt 6 在 Windows 上往 stdout 写日志前,要先确认"这是【真控制台】";
+  被重定向(管道 / 文件)时它改走 `OutputDebugString` ⇒ **输出全部丢失**。
+  而 `ctest` 抓测试输出抓的就是**管道** ⇒ 失败细节天然看不见。
+  ⇒ 验证:设 `QT_ASSUME_STDERR_HAS_CONSOLE=1` 后,同样的重定向从 0 字节变成 1195 字节。
+
+★ 处置
+  每个 ctest 目标都钉 `QT_ASSUME_STDERR_HAS_CONSOLE=1`
+  (`hmi/tests/CMakeLists.txt` 末尾那个"给所有目标钉死环境"的循环,
+  和 `QT_QPA_PLATFORM=offscreen` 并列)。
+  ★ Linux(CI)上这个变量【没有作用】⇒ CI 行为不变。
+  ★ 判据 `scripts/check_ctest_env.py`(ctest 目标 `tst_CtestEnv`)同步加了一条:
+    **每个 ctest 目标都带 `QT_ASSUME_STDERR_HAS_CONSOLE=1`**(阳性对照也一起扩了)。
+
+★ 实测(装回去之后)
+  故意改坏 `tst_TagDto` 一行再跑 `ctest --output-on-failure` ⇒ 现在能看到
+  `FAIL!` 行、Actual / Expected、以及出错的【文件与行号】;
+  改之前那里只有一行 `***Failed`。
+  ⇒ 副产物:`scripts/negctl_*.py` 那些负向对照脚本现在也能看到失败原因了。
+
+★ 顺带记一笔【已知的 mtime 坑】又踩了一次
+  还原源文件时 `shutil.copy` + `os.utime` 把 mtime 设成了**备份的旧时间**
+  ⇒ 它比刚编出来的 `.obj` 还旧 ⇒ **ninja 不重编** ⇒ 产物里留着**改坏的那版代码**
+  ⇒ 还原后测试照样红。
+  ⇒ **还原时的 mtime 必须是【现在】,不是备份的旧时间。**
+  ⇒ 好在它是被**全套 ctest** 逮住的,不是被"我以为还原了"骗过去。
+
+### ▸ 2026-11-11
 ### fix(test): G-31 —— 判据跟环境【彻底脱钩】:六条"结论取决于这台机器" + 一条元缺陷
 
 > ★ 详见 `docs/现状.md` 第七节【G-31】。
@@ -326,7 +648,7 @@
   4. **零覆盖的清单要定期重算** —— 这张表比"覆盖率百分比"有用：
      它直接指出**哪块地没人管**。
 
-## [Unreleased] - 2026-11-09
+### ▸ 2026-11-09
 
 ### feat(action): F 阶段收尾 —— 一条报警可以配【多步】联动，判据搬进公共层
 
@@ -398,7 +720,7 @@
   `047a3de` 单独 checkout → 全套 **111/111**（70.27 秒）——
   目标数阶梯 110→111 跟新增的测试目标对得上。
 
-## [Unreleased] - 2026-11-02
+### ▸ 2026-11-02
 
 ### fix(alarm): G-26 —— 信息/警告级报警【也会】把机器抢停机
 
@@ -603,7 +925,7 @@ J13 说"一次都没进 Fault",但这条判据**本来是有洞的** ——
 ★ J13c 是**多加的一条**:迁移次数对不上,说明"非法迁移"被放行了 ——
 那比不停机更危险。
 
-## [Unreleased] - 2026-10-30
+### ▸ 2026-10-30
 
 ### fix(instance): G-25 —— 单实例消息无限重放:窗口每 0.5 秒被抢一次焦点
 
@@ -836,7 +1158,7 @@ ninja 判定"已是最新" ⇒ **不重编** ⇒ 跑的还是带 bug 的旧实�
 **恢复后核对构建日志里有没有 `Building CXX object ...TrendWidget.cpp.obj` 这一行**
 (只有 `Linking` 没有 `Building` ⇒ 源码根本没进编译)。
 
-## [Unreleased] - 2026-10-28
+### ▸ 2026-10-28
 
 ### feat(soak): SOAK-W —— 24h 长跑的写侧闸(整体重做)+ BUGFIX-E3 修完
 
@@ -926,7 +1248,7 @@ harness 只负责取数 + 判恒等式 + 跟从站日志交叉核对。
 `scripts/long_run.ps1`、`scripts/verify_soakw_write_side.ps1`、
 `scripts/soakw_field_check.ps1`(新)、`scripts/run_soak.ps1`、`scripts/test_slave.py`。
 
-## [Unreleased] - 2026-10-27
+### ▸ 2026-10-27
 
 ### fix(alarm): 报警→联动→PLC 写【整条通路 24 小时一次都没跑通】—— 一条从没生效过的"停机"联动
 
@@ -1947,7 +2269,7 @@ CI 上没有 `python` 这个命令名(`windows-2022` 上可能是 `python`/`py`/
 **分不出"每请求漏一点"和"每分钟长一点"**,SOAK-2 依旧是**未定因**。
 要跑满 20 分钟才算数,这一轮没跑。
 
-## [Unreleased] - 2026-10-23
+### ▸ 2026-10-23
 
 ### fix(poll): **地址不连续的工程,第一次轮询之后永久停摆,日志零告警**
 
@@ -2158,7 +2480,7 @@ N 台 PLC = N 倍请求率,倍数**可精确预期、可核对**。
   核对仍是 10-16),测试数 72 → **93**。
 - 本文件头部:91 → **93**(92 是 10-23 上午的数,加 `tst_ThrottleNotAnError` 后为 93)。
 
-## [Unreleased] - 2026-10-21
+### ▸ 2026-10-21
 
 ### fix(comm): 写响应的 echo 地址比对,是个【从没填上的占位】
 
@@ -2480,7 +2802,7 @@ Qt 在 Windows 上用 `SHGetKnownFolderPath` 解析 LocalAppData,**不认环境�
 `history.db` / 日志目录 —— 只测 `appDataDir()` 本身是弱测试:
 真正的风险是「某个调用方忘了跟着走」。
 
-## [Unreleased] - 2026-10-14
+### ▸ 2026-10-14
 
 ### fix(crash): 崩溃 dump 的消费端断了 28 天 —— 写和读的不是同一个目录
 
@@ -2648,7 +2970,7 @@ Qt 在 Windows 上用 `SHGetKnownFolderPath` 解析 LocalAppData,**不认环境�
 `AlarmRowPalette.h/.cpp` 已登记进 `hmi.vcxproj` + `hmi.vcxproj.filters`
 (纯函数无 Q_OBJECT,只进 ClInclude/ClCompile,不进 QtMoc)。
 
-## [Unreleased] - 2026-10-10 (六)
+### ▸ 2026-10-10 (六)
 
 ### TcpClient 重连:"放弃"之后客户端自己又活了(改善清单 #2)
 
@@ -2728,7 +3050,7 @@ Qt 连接失败时的信号顺序是**确定的**：`errorOccurred` 先，`disco
 
 验证：`ctest` **67/67 通过**、`hmi.exe` 编译通过（6.67 MB）。
 
-## [Unreleased] - 2026-10-10 (五)
+### ▸ 2026-10-10 (五)
 
 ### F6 区域过滤 —— 卡了很久,因为它不是界面活,是改工程文件格式的决定
 
@@ -2778,7 +3100,7 @@ Wqian 拍板:**手填自由文本 + 已用过的值做补全**。三个选项里
 测试**目标数**仍是 66（新增的是用例不是可执行文件）。
 `ctest` **66/66 通过**、`hmi.exe` 编译通过。
 
-## [Unreleased] - 2026-10-10 (四)
+### ▸ 2026-10-10 (四)
 
 ### 报警历史库补上老库升级路径 —— 纯基建,不含 schema 语义变更
 
@@ -2802,7 +3124,7 @@ Wqian 拍板:**手填自由文本 + 已用过的值做补全**。三个选项里
 
 `ctest` **66/66**、`hmi.vcxproj` 经 **MSBuild** 编译通过。
 
-## [Unreleased] - 2026-10-10 (三)
+### ▸ 2026-10-10 (三)
 
 ### F5-a 漏掉的两张报警表 —— 「报警名」被截断,「状态」空摊 440px
 
@@ -2842,7 +3164,7 @@ F5-a 在 `AlarmConfigDialog` / `AlarmHistoryView` 上修掉过
 > ⚠️ 期间全量套跑出现过 **1 次红**，连续 8 次复跑全绿，未取到失败断言原文，
 > 未能确认是否仍是那条已知的 `tst_Trend` 偶发失败。**如实记，不编原因。**
 
-## [Unreleased] - 2026-10-10 (二)
+### ▸ 2026-10-10 (二)
 
 ### 把协议下拉框真的渲染出来看 —— 结论:功能是好的,但我差点修错东西
 
@@ -2883,7 +3205,7 @@ F5-a 在 `AlarmConfigDialog` / `AlarmHistoryView` 上修掉过
 
 验证:`ctest` **66/66 通过**(生产代码一个字没改)、`tst_ProtocolComboShot` 全绿。
 
-## [Unreleased] - 2026-10-10
+### ▸ 2026-10-10
 
 ### 协议下拉框置灰 —— v0.2.0 只发 Modbus,S7/EIP 之前是"假可用"
 
@@ -2937,7 +3259,7 @@ ElementTree 照样把 `<Project xmlns="...">` 写成 **`<ns0:Project xmlns:ns0="
 **这已是本项目第三次被"脚本说成功、文件其实坏了"绊到** —— 前两次分别死在
 `fix_filters_entries.py` 的 `return 0` 排在写回之前、和这次的 `tree.write()`。
 
-## [Unreleased] - 2026-10-09
+### ▸ 2026-10-09
 
 ### vcxproj.filters 漏配 27 条 —— 编译不受影响,所以测试全绿也照样漏
 
@@ -2972,7 +3294,7 @@ Ninja / ctest 走 CMakeLists,根本不读这个文件。症状是"文件在 VS �
 **MSBuild 真编一次**(唯一会读 filters 的路径 —— CMake 那条读不到,别拿 configure 成功当验证)、
 `ctest` 64/64。
 
-## [Unreleased] - 2026-10-08
+### ▸ 2026-10-08
 
 ### CI 一直在假装运行 —— 阶段 A 标 ✅ 的那一项,实际一次都没跑过
 
@@ -3181,7 +3503,7 @@ F4-a 做的是"看和改草稿",改完存哪儿都清楚。F4-b 补上最后一�
   于是断言"重名被放过了"直接绿了。先点"新增"造出第二条草稿才测得到。
   → 这条正好说明了为什么"只断条数/只断返回码"的用例容易假绿。
 
-## [Unreleased] - 2026-09-30
+### ▸ 2026-09-30
 
 ### F2-c 报警屏蔽(shelve)—— 让"这条报警现在没意义"能被按掉,而且必须看得见
 
@@ -3644,7 +3966,7 @@ Qt 允许"多参信号 → 少参槽"所以不影响它们,但**没有编译期�
 
 ---
 
-## [Unreleased] - 2026-09-28 ~ 09-29
+### ▸ 2026-09-28 ~ 09-29
 
 ### 阶段 E · E.1c 补齐 + 收尾（Path 2「降级 E」）
 

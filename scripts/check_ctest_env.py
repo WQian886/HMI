@@ -20,11 +20,16 @@
   所以这条判据查两处:
     ① 源  (hmi/tests/CMakeLists.txt)—— 那条"给【所有】目标钉死"的循环在不在
     ② 果  (构建目录里的 CTestTestfile.cmake)—— 【配置后的真实结果】
-       每个 ctest 目标是不是真的带着 QT_QPA_PLATFORM=offscreen 和 TIMEOUT
+       每个 ctest 目标是不是真的带着 QT_QPA_PLATFORM=offscreen、
+       QT_ASSUME_STDERR_HAS_CONSOLE=1 和 TIMEOUT
     ★ 查"果"而不是只查"源",是因为 CMake 语义多一层:
       属性写在循环里,循环写在文件末尾 —— 只要有一个 add_test 写在
       循环【之后】,那个目标就漏了。查源看不出来,查生成的 CTestTestfile
       一眼就看见。
+    ★ 2026-11-16 加了 QT_ASSUME_STDERR_HAS_CONSOLE=1:
+      在 Windows 上,少了它 ⇒ ctest --output-on-failure 对 Qt Test 目标
+      【看不到失败细节】(Qt 认为"重定向后的 stdout 不是控制台"
+      ⇒ 输出改走 OutputDebugString ⇒ 全部丢失)⇒ 失败只剩一行 "***Failed"。
 
 用法
 ----
@@ -106,7 +111,9 @@ def parse_args(argv):
 #   set_tests_properties([=[tst_Variable]=] PROPERTIES ENVIRONMENT "..." TIMEOUT 600 ...)
 RE_ADD = re.compile(r"add_test\(\s*\[=\[(.*?)\]=\]", re.S)
 # 判据认的是 ENVIRONMENT "..." 这个【赋值】形状 —— 见 main() 里那段的说明
-RE_ENV_ASSIGN = re.compile(r'ENVIRONMENT\s+"QT_QPA_PLATFORM=offscreen"')
+# ★ ENVIRONMENT 里可以带【多个】变量(CMake 用 ";" 分隔)——
+#   2026-11-16 加了 QT_ASSUME_STDERR_HAS_CONSOLE=1,所以这里不能把收尾的引号钉死。
+RE_ENV_ASSIGN = re.compile(r'ENVIRONMENT\s+"[^"]*QT_QPA_PLATFORM=offscreen')
 # ★ 属性全在【一行】里 ⇒ 用 [^\n]* 而不是 .*
 #   (加 re.S 的 .* 会一路吃到文件末尾 ⇒ finditer 只匹配得到 1 条,
 #    116 个目标里 115 个会被当成"没有属性行" —— 判据自己成了假红。)
@@ -194,6 +201,16 @@ def main() -> int:
     check("每个 ctest 目标都有 TIMEOUT 上限", not no_timeout,
           "(漏了:%s)" % (", ".join(sorted(no_timeout)) or "无"))
 
+    # ★ 2026-11-16:QT_ASSUME_STDERR_HAS_CONSOLE=1 必须【每个目标】都带着。
+    #   少了它 ⇒ 在 Windows 上 ctest --output-on-failure 看不到失败细节
+    #   (Qt 把重定向后的 stdout 当成"没有控制台" ⇒ 输出改走 OutputDebugString
+    #    ⇒ 全部丢失)。实测:没有它时失败只印一行 "***Failed",一个字的原因都没有。
+    no_stderr = [t for t in tests
+                 if "QT_ASSUME_STDERR_HAS_CONSOLE=1" not in props.get(t, "")]
+    check("每个 ctest 目标都带 QT_ASSUME_STDERR_HAS_CONSOLE=1", not no_stderr,
+          "(漏了:%s —— 少了它,Windows 上 ctest --output-on-failure 看不到失败原因)"
+          % (", ".join(sorted(no_stderr)) or "无"))
+
     no_prop = [t for t in tests if t not in props]
     check("每个 ctest 目标都有 set_tests_properties", not no_prop,
           "(没有属性行:%s)" % (", ".join(sorted(no_prop)) or "无"))
@@ -203,7 +220,8 @@ def main() -> int:
     #   因为它压根没在查。
     probe = "tst__不存在的目标__"
     check("阳性对照:查一个不存在的目标会报『缺』",
-          "QT_QPA_PLATFORM=offscreen" not in props.get(probe, ""),
+          "QT_QPA_PLATFORM=offscreen" not in props.get(probe, "")
+          and "QT_ASSUME_STDERR_HAS_CONSOLE=1" not in props.get(probe, ""),
           "(判据必须能说出『缺』,不然上面前面的『没漏』就没有意义)")
 
     print()

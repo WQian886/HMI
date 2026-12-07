@@ -106,7 +106,13 @@ jobs:
           #   自动带上间接依赖。本地 D:\Qt 是全量安装,两个模块都在,
           #   所以本地永远发现不了这个问题。这就是"本地绿 ≠ CI 绿"。
           #   以后再加 Qt 模块,记得把【依赖链上的】都列进来。
-          modules: 'qtserialbus qtserialport'
+          #
+          # ★ 2026-11-13(阶段 G):加 qthttpserver —— REST API 用 QHttpServer。
+          #   ★ 依赖链:Qt6HttpServer 依赖 Qt6Network(已在 qtbase 里,不用单列)。
+          #   ★ 不加会怎样:configure 阶段就红:
+          #     "Could not find a package configuration file provided by
+          #      "Qt6HttpServer"" —— 本地全量安装的 D:\Qt 上永远看不见。
+          modules: 'qtserialbus qtserialport qthttpserver'
           cache: true
 
       - name: Setup MSVC
@@ -202,6 +208,20 @@ jobs:
       #       5 次被掐、2 次因为私库额度用光而 3 秒拒开工。
       #       首次绿灯的前提是 fe94524 那个提交把仓库转成了公开
       #       (公开仓库 Actions 免费)。转公开前账单那条路走不通。
+      # ★ 2026-11-16(阶段 G 之后):这条流水线现在要编的东西比上次多得多 ★
+      #   · 第三方件(open62541 合并版 + mbedTLS)是【vendor 进仓库】的
+      #     ⇒ 构建期零网络、零 Python、零构建依赖
+      #     ⇒ CI 和本机跑的是【同一份】代码,不用在两台机器上复现"依赖装得对不对";
+      #   · 但它们有 110 个 .c(其中 open62541.c 是【单个 19 MB 的 .c】)
+      #     ⇒ **CI 每次都是【从零】编译它们**,而本机平时验的是【增量】——
+      #     "本地绿"只证明"改过的那几个文件编得过",
+      #     证明不了"第三方那 110 个 .c 从零编得过"。
+      #     本机有一道等价检查:仓库根的 `build_ci_sim.ps1`
+      #     (照抄下面这四行命令 + 目录名,在本机从零跑一遍);
+      #   · ★ vendor 目录在 .gitattributes 里标了 `-text`(按字节入库)——
+      #     否则 core.autocrlf=true 会把 LF 写成 CRLF,
+      #     `tst_OpcUaVendor` 的哈希判据在 CI 上【必然红】。
+      #     (2026-11-16 实测出的缺陷,详见 docs/现状.md 第七节【G-38】。)
       - name: Configure (主程序)
         run: cmake -S hmi -B build -G Ninja -DCMAKE_BUILD_TYPE=Debug
 
@@ -233,26 +253,66 @@ jobs:
         #     删掉那几行,流水线会红,而不是【悄悄弹真窗口】。
         #
         #   ★ 这里有几个不一样的数,别互相套用、也别当成 bug 去"修":
-        #       磁盘 tst_*.cpp     = 109  (Get-ChildItem)
-        #       编译目标(109 个 exe)= 109  (ninja -t targets all)
-        #                              94 个 add_hmi_test() + 15 个直接
+        #       磁盘 tst_*.cpp     = 121  (Get-ChildItem)
+        #       编译目标(121 个 exe)= 121
+        #                              106 个 add_hmi_test() + 15 个直接
         #                              add_executable,见
         #                              hmi/tests/CMakeLists.txt
-        #       ctest 目标         = 116  (ctest -N)
+        #       ctest 目标         = 132  (ctest -N)
         #     差的那几个都有来由:
         #       · tst_ProtocolComboShot 只编译、不注册测试 ——
         #         它靠真实 QTipLabel 显示取证,要多链 UiTools 和两个路径宏,
         #         判定线不稳,进 ctest 会变成间歇性失败。
         #         但它【确实会被编译】,所以它照样占一整份 HMI_CORE_SOURCES。
-        #       · 8 个目标不是 C++ 测试,是【跑脚本的】判据:
+        #       · 11 个目标不是 C++ 测试,是【跑脚本的】判据:
         #         tst_PsFormatLeak / tst_PsFormatLeakScope / tst_SoakWatchdog
         #         / tst_QObjectDetection / tst_QObjectNegCtl
         #         / tst_Ps1Encoding / tst_NegctlRegistry / tst_CtestEnv
+        #         / tst_OpcUaVendor / tst_JudgeRegistry / tst_JudgeRegistryNegCtl
         env:
           QT_QPA_PLATFORM: offscreen
         # ★ 删掉了原来的 -C Debug。Ninja 是单配置生成器,没有"配置"可选。
         #   实测:加不加它都能列出 71 个目标、都能跑通(见上面注释)。
         run: ctest --output-on-failure
+
+      # ★ 2026-11-17 (G-42):两个【独立裁判】在流水线上也真跑一遍。
+      #   阶段 G 收口后补的独立裁判(asyncua 打真程序 / openapi-spec-validator
+      #   核对 OpenAPI 文档)抓到过两个真 bug(G-39 / G-41)——
+      #   但它们要第三方包,而本仓库的 CI 是"构建期零网络、零 Python、
+      #   零构建依赖"(为了 vendor 住 open62541 才这么定的)
+      #   ⇒ 流水线里本来没有它们的位置 ⇒ 它们只存在于文档里 ⇒ 会腐烂。
+      #   ⇒ 补 scripts/run_independent_judges.ps1:一条命令跑完两个裁判。
+      #
+      #   ★ 退出码三档(判据 scripts/check_judge_registry.py 守着这份契约):
+      #       0 = 全过
+      #       1 = 有裁判没过 ⇒ 这是【缺陷】⇒ 流水线必须红
+      #       2 = 环境没准备好(包装不上 / 程序起不来)⇒ 这不是缺陷 ⇒ 只发黄
+      #   ⇒ 【显示给人看的东西不许参与判定】:判定只认 ASCII 的退出码。
+      # JUDGE-CI: 1=red 2=warn
+      - name: Setup Python (独立裁判用)
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: 独立裁判(asyncua 打真程序 / openapi-spec-validator 核对文档)
+        shell: pwsh
+        run: |
+          & pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/run_independent_judges.ps1 -Exe build/hmi.exe
+          $rc = $LASTEXITCODE
+          Write-Host ("run_independent_judges.ps1 退出码 = " + $rc)
+          if ($rc -eq 1) {
+            Write-Host '::error::独立裁判没通过 —— 这是缺陷(退出码 1)'
+            exit 1
+          }
+          if ($rc -eq 2) {
+            Write-Host '::warning::独立裁判这次没跑成(环境没准备好,退出码 2)—— 不算缺陷,但这一轮它没算数'
+            exit 0
+          }
+          if ($rc -ne 0) {
+            Write-Host ('::error::独立裁判退出码异常 = ' + $rc)
+            exit $rc
+          }
+          Write-Host '::notice::两个独立裁判都过了(别的实现看得懂我们)'
 
       - name: Upload hmi.exe
         uses: actions/upload-artifact@v4

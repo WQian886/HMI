@@ -11,13 +11,24 @@
 #include "auth/AuditLog.h"
 #include "auth/CurrentUser.h"
 #include "auth/Permission.h"
+// ★ 阶段 G · G3(2026-11-13):四道闸搬去公共层 plc/VariableWriteRequest。
+//   原因:阶段 G 要开第二条写通道(REST / OPC UA 远程写),
+//   在这边再抄一份就会出现"两份实现、改一处忘另一处"——
+//   本仓库已经因为这个形状吃过一次大亏(util/ValueCoercion.h:20-25 记的那条:
+//   24 小时长跑里"报警→联动→PLC 写"整条通路一次都没跑通)。
+//   ⇒ 闸只有一份;【面向操作员的文案】留在本文件(控件说"控件未绑定变量",
+//     API 说"变量不存在",同一道闸两句话)。
+#include "plc/VariableWriteRequest.h"
 // ★ 2026-10-25:类型适配搬去共用模块了。
 //   原来这里有一份私有实现(文件下方的匿名 namespace),现在改成调
 //   util/ValueCoercion —— 因为 ActionManager 那条写路径需要同一份,
 //   而"各写一份"正是本项目反复出事的地方。
 //   ★ 那份私有实现里还藏着一个 typeId 碰撞的 bug(见 ValueCoercion.cpp 头部),
 //     搬过来的时候一并修掉了。
-#include "util/ValueCoercion.h"
+//   ★ 2026-11-13(阶段 G):连这最后一次调用也搬走了 —— 类型适配现在由
+//     plc/VariableWriteRequest 内部调,所以本文件不再 include ValueCoercion。
+//     【include 留着没用的比不留着更糟】:下一个人会以为本文件还在用类型适配,
+//     于是改 ValueCoercion 时不知道要连这里一起看。
 
 #include <QDir>
 #include <QHash>
@@ -488,61 +499,70 @@ bool ControlBase::canWrite() const {
 bool ControlBase::writeToPlc(const QVariant& v) {
     lastWriteRejection_.clear();
 
+    // ★ 阶段 G · G3(2026-11-13):四道闸搬进公共层 plc/VariableWriteRequest。
+    //   原因:阶段 G 要开第二条写通道(REST / OPC UA 远程写),
+    //   在这里再抄一份就会出现"两份实现、改一处忘另一处"。
+    //   本文件只留【接线】+【面向操作员的文案】——
+    //   同一道闸,控件说"控件未绑定变量"、API 说"变量不存在",两句话。
+    //
+    //   ★ 角色由本文件显式给:控件这条通道写的是【本机登录用户】的值。
+    //     (REST 那条通道给的是 Bearer token 所属用户的角色。)
+    const qwhmi::plc::WriteOutcome r =
+        qwhmi::plc::writeVariable(bound_, v, qwhmi::auth::CurrentUser::instance().role());
+
+    switch (r.gate) {
+    case qwhmi::plc::WriteGate::Ok:
+        break;
+
     // 闸 1:没绑定变量 —— 纯编辑器里的摆件,没连 PLC 就没有可写的对象
-    if (!bound_) {
+    case qwhmi::plc::WriteGate::NoVariable:
         lastWriteRejection_ = tr("控件未绑定变量 —— 画面上这个元件没有接到 PLC,写不出去");
         return false;
-    }
 
     // 闸 2:只读变量(传感器数据)。跟 Binding.cpp 的权限闸并列,不合并 ——
     //   一个是「这台 PLC 不许写」,一个是「这个人没资格写」,拒绝理由不同,排查时要能分开。
-    if (bound_->access() != Variable::Access::ReadWrite) {
+    case qwhmi::plc::WriteGate::ReadOnly:
         lastWriteRejection_ = tr("变量「%1」是只读的(传感器数据),不能写").arg(bound_->name());
         return false;
-    }
 
     // 闸 3:权限。Operator / Engineer / Admin 都有 WriteVariable(见 Permission.cpp:29-46),
     //   Viewer 没有。跟 Binding.cpp:147-155 同源。
-    if (!qwhmi::auth::checkPermission(qwhmi::auth::CurrentUser::instance().role(),
-                                      qwhmi::auth::Permission::WriteVariable)) {
+    case qwhmi::plc::WriteGate::NoPermission:
         qCWarning(qwhmi::auth::hmiPerm) << "[Control] 本用户" << qwhmi::auth::CurrentUser::instance().name()
                            << "无 WriteVariable 权限,控件写入被拒:" << bound_->name();
         lastWriteRejection_ = tr("当前用户「%1」没有写权限,写入被拒")
                                   .arg(qwhmi::auth::CurrentUser::instance().name());
         return false;
-    }
 
-    // 闸 4:先按变量的 DataType 把控件的 double 适配成精确类型,再交 Variable 校验。
-    //   Variable::setValue 的 matchesDataType 是严格 typeId 相等(Variable.cpp:35-45),
-    //   不适配就等于闸 4 永远在拦 —— 写回通道看着通着,实际什么都写不进去。
-    //   适配本身转不了(字符串、溢出 UInt16 等)也算这一闸拒。
-    const QVariant typed = qwhmi::util::coerceToDataType(v, bound_->dataType());
-    if (!typed.isValid()) {
+    // 闸 4:值适配不成变量声明的数据类型
+    case qwhmi::plc::WriteGate::TypeMismatch:
         qCWarning(qwhmi::auth::hmiPerm) << "[Control] 值" << v.toString()
                            << "无法适配成变量" << bound_->name() << "的数据类型";
         lastWriteRejection_ = tr("值 %1 无法适配成变量「%2」的数据类型")
                                   .arg(v.toString(), bound_->name());
         return false;
-    }
 
-    // Variable 自己的范围校验。Rejected 时不碰本地 value_,
-    //   保持跟 Variable 里的真值一致 —— 免得画面显示的值和 PLC 里的值对不上。
-    const Variable::SetValueResult r = bound_->setValue(typed);
-    if (r == Variable::SetValueResult::Rejected) {
+    // 闸 5:派生量 —— 值是表达式算出来的,不是写进去的
+    case qwhmi::plc::WriteGate::NotWritable:
         qCWarning(qwhmi::auth::hmiPerm) << "[Control] 变量" << bound_->name()
-                           << "拒绝值" << typed.toString() << "(超范围)";
+                           << "是派生量(值由表达式算出),不接受外部写入";
+        lastWriteRejection_ = tr("变量「%1」是派生量,值由表达式算出,不能直接写")
+                                  .arg(bound_->name());
+        return false;
+
+    // 闸 6:Variable 自己的范围校验
+    case qwhmi::plc::WriteGate::OutOfRange:
+        qCWarning(qwhmi::auth::hmiPerm) << "[Control] 变量" << bound_->name()
+                           << "拒绝值" << r.typedValue.toString() << "(超范围)";
         lastWriteRejection_ = tr("变量「%1」拒绝值 %2(超出设定范围)")
-                                  .arg(bound_->name(), typed.toString());
+                                  .arg(bound_->name(), r.typedValue.toString());
         return false;
     }
 
-    // 四闸全过:本地立刻更新(乐观 UI —— 操作员点了要马上看到反应,不等 PLC 回读)
+    // 闸全过:本地立刻更新(乐观 UI —— 操作员点了要马上看到反应,不等 PLC 回读)
+    //   ★ markDirty 已经在公共层里做掉了(它是"让 WriteScheduler 动起来"的开关)。
+    //     漏了它,值改了但永远不会写回 PLC —— 而那种故障现场是"看起来完全正常"。
     setValue(v);
-    // ★ 关键一行:markDirty 才是真正让 WriteScheduler 动起来的开关
-    //   (WriteScheduler.cpp:51-52 每帧扫 isDirty)。光 setValue 不写 PLC。
-    //   Accepted 和 NoChange 都标 —— 跟 Binding.cpp:168-170 同一决策:
-    //   值没变也可能 PLC 端被外部改过,写回去对齐。
-    bound_->markDirty();
 
     // 留痕,跟 Binding.cpp:173-176 的 "variable.write" 同格式
     qwhmi::auth::AuditLog::instance().appendCurrent(

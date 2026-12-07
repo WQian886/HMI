@@ -2,7 +2,11 @@
 # 用 Qt Test,跟主程序共用 core 源码
 
 cmake_minimum_required(VERSION 3.21)
-project(hmi_tests LANGUAGES CXX)
+# ★ 阶段 G(2026-11-13):加 C 语言(与主工程一致)。
+#   理由同 hmi/CMakeLists.txt:open62541 / mbedTLS 都是 C 源码。
+#   ★ 两边必须一致 —— 主工程只声明 CXX 而这边声明 C CXX(或反过来),
+#     编出来的 open62541 配置就可能不一样(结构体布局漂 ⇒ 玄学崩溃)。
+project(hmi_tests LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_AUTOMOC ON)
@@ -12,7 +16,10 @@ set(CMAKE_AUTOMOC ON)
 #   tst_Theme 正是靠它才能读到 hmi.qrc 里的样式表(与主程序同一份登记)。
 set(CMAKE_AUTORCC ON)
 
-find_package(Qt6 REQUIRED COMPONENTS Core Gui Test Widgets Network SerialBus Sql PrintSupport UiTools)
+# ★ 2026-11-13(阶段 G):Qt 下限抬到 6.8(跟主工程一致)+ 加 HttpServer。
+#   6.8 的理由:QHttpServer 的路径参数 <arg> 是 6.8 才有的。
+#   下限不统一的话,主工程要求 6.8、测试工程不要求 ⇒ 本机过、CI 上炸。
+find_package(Qt6 6.8 REQUIRED COMPONENTS Core Gui Test Widgets Network SerialBus Sql PrintSupport UiTools HttpServer)
 # ★ 2026-10-24:找 Python 解释器(给 Q_OBJECT 判据检查用)。
 #   硬编码 "python" 会在 CI 上炸:windows-2022 runner 上命令名可能是
 #   python / py / python3,不一定叫 python。让 CMake 自己找。
@@ -27,6 +34,11 @@ include_directories(${HMI_SRC_DIR})
 include_directories(${HMI_SRC_DIR}/src)
 # ★ D.2(2026-09-20):QCustomPlot 头文件路径(TrendWidget.h include "qcustomplot.h")
 include_directories(${HMI_SRC_DIR}/3rdparty/qcustomplot)
+
+# ★ 阶段 G(2026-11-13):OPC UA 后端 —— 【与主工程共用同一份】cmake/OpcUa.cmake。
+#   不共用的话,open62541 的编译配置会漂(见那份文件头的注释)。
+#   它定义 hmi_mbedtls / hmi_opcua 两个静态库,本工程 hmi_core 链 hmi_opcua。
+include(${HMI_SRC_DIR}/cmake/OpcUa.cmake)
 
 # 测试要链接的核心源文件
 set(HMI_CORE_SOURCES
@@ -238,6 +250,27 @@ set(HMI_CORE_SOURCES
     #   这个模块的 executeStep —— 漏了这一行 = 链接期 LNK2019,
     #   而报错点全在 hmi_core 的其它目标里,离病根(这一行没加)很远。
     ${HMI_SRC_DIR}/src/action/ActionTemplate.cpp
+    # ★ 阶段 G(2026-11-13):变量写入闸 —— 所有写通道共用的唯一实现。
+    #   漏了它 = ControlBase.cpp 链接不过(它现在调这个)。
+    ${HMI_SRC_DIR}/src/plc/VariableWriteRequest.cpp
+    # ★ 阶段 G(2026-11-13):API token 表(远程写的钥匙)
+    ${HMI_SRC_DIR}/src/auth/ApiTokenStore.cpp
+    # ★ 阶段 G(2026-11-13):REST 层。
+    #   RestApi 链 VariableManager / AlarmManager / AlarmRecorder / UserManager,
+    #   上面那些都已经在 hmi_core 里了。
+    ${HMI_SRC_DIR}/src/rest/RestQuery.cpp
+    ${HMI_SRC_DIR}/src/rest/TagDto.cpp
+    ${HMI_SRC_DIR}/src/rest/AlarmDto.cpp
+    ${HMI_SRC_DIR}/src/rest/RestAuth.cpp
+    ${HMI_SRC_DIR}/src/rest/RestApi.cpp
+    ${HMI_SRC_DIR}/src/rest/RestServer.cpp
+    ${HMI_SRC_DIR}/src/rest/OpenApiDoc.cpp
+    # ★ 阶段 G(2026-11-13):OPC UA 层。
+    #   漏了它们 = tst_OpcUa* 链接不过(LNK2019),
+    #   而报错点全在测试文件里,离病根(这三行)很远。
+    ${HMI_SRC_DIR}/src/opcua/OpcUaValueMap.cpp
+    ${HMI_SRC_DIR}/src/opcua/OpcUaTagBridge.cpp
+    ${HMI_SRC_DIR}/src/opcua/OpcUaServer.cpp
 )
 
 # ============================================================
@@ -277,6 +310,8 @@ target_link_libraries(hmi_core PUBLIC
     Qt6::SerialBus  # ★ C.0:PollScheduler.h include QModbusDataUnit(ThresholdAlarmChecker 依赖)
     Qt6::Sql        # ★ D.1(2026-09-18):SQLite 历史库 + HistoryRecorder
     Qt6::PrintSupport  # ★ D.2(2026-09-20):QCustomPlot 需要 QPrinter
+    Qt6::HttpServer   # ★ 阶段 G(2026-11-13):REST 层(QHttpServer)
+    hmi_opcua         # ★ 阶段 G(2026-11-13):OPC UA 后端
 )
 
 function(add_hmi_test test_name)
@@ -669,7 +704,7 @@ if(Python3_Interpreter_FOUND)
     add_test(NAME tst_Ps1Encoding
         COMMAND ${Python3_EXECUTABLE} ${HMI_SRC_DIR}/../scripts/check_ps1_encoding.py)
     # ★ 2026-11-11 (G-31-e):负向对照的【登记状态】判据。
-    #   13 个 negctl_*.py 里只有 1 个登记进了 ctest ⇒ 其余 12 条
+    #   14 个 negctl_*.py 里只有 1 个登记进了 ctest ⇒ 其余 13 条
     #   在流水线上一次都没跑过,而文件躺在 scripts/ 里看着像"有保障"。
     #   ⇒ 这条判据要求:每个 negctl_*.py 要么登记进 ctest,
     #     要么在文件头写明"为什么只能手动跑"——不许【既不跑也不说】。
@@ -682,14 +717,67 @@ if(Python3_Interpreter_FOUND)
         COMMAND ${Python3_EXECUTABLE} ${HMI_SRC_DIR}/../scripts/check_ctest_env.py
                 --source ${CMAKE_CURRENT_SOURCE_DIR}/CMakeLists.txt
                 --generated ${CMAKE_CURRENT_BINARY_DIR}/CTestTestfile.cmake)
+    # ★ 2026-11-12:vcxproj【写回路径】判据进 ctest。
+    #   本项目被 vcxproj 写坏过两次,两次都是"脚本报告成功、文件其实坏了":
+    #     ① fix_filters_entries.py 的 return 0 排在 write_filters() 前面
+    #        ⇒ 打印"已补 2 条"、退出码 0,文件一个字节没动;
+    #     ② sync_vcxproj.py 用 ElementTree 写回 ⇒ BOM 没了、CRLF 变 LF、
+    #        整个文件重排(395 增 403 删),还把 <Project> 写成 <ns0:Project>
+    #        并丢掉全部 68 条 XML 注释。
+    #   这条判据逐条对着真实文件断言:写回必须是【纯增行、零删行】。
+    #   ★ 它在 TEMP 的副本上跑,绝不碰真的 hmi.vcxproj ⇒ 可以进流水线 ★
+    add_test(NAME tst_VcxprojWriteback
+        COMMAND ${Python3_EXECUTABLE} ${HMI_SRC_DIR}/../scripts/check_vcxproj_writeback.py)
+    # ★ 2026-11-16 (阶段 G·G1):入库的 OPC UA 第三方件判据。
+    #   阶段 G·G1 把 open62541 + mbedTLS 【vendor 进仓库】——
+    #   于是仓库里躺着两份【别人家的】源码,而它们"坏掉"的现场极难查:
+    #     · open62541 官方合并版是按 POSIX 编的(头文件第 50 行
+    #       UA_ARCHITECTURE_POSIX ⇒ include <pthread.h> ⇒ MSVC 编不过);
+    #       入库这份必须是打了 Windows 补丁的那一份(哈希为准)。
+    #     · mbedTLS 的 PSA/TLS/Net 必须关掉(开着会引出强制依赖),
+    #       而"关的那几项"必须是【那一份】配置。
+    #     · ★ 最阴的一条:open62541 与 mbedTLS 必须用【同一个】
+    #       MBEDTLS_USER_CONFIG_FILE ⇒ 不一致则结构体布局不同 ⇒
+    #       【编译期完全无感、运行时炸】。
+    #       而"两边一致"靠的是主工程与测试工程【共用同一份】cmake/OpcUa.cmake。
+    #   这条判据纯静态(不编译、不起服务器),几毫秒跑完 ⇒ 可以进流水线。
+    add_test(NAME tst_OpcUaVendor
+        COMMAND ${Python3_EXECUTABLE} ${HMI_SRC_DIR}/../scripts/check_opcua_vendor.py)
+    # ★ 2026-11-17 (G-42):【独立裁判】的登记状态判据。
+    #   阶段 G 收口后补了两个独立裁判(asyncua 打真程序 / openapi-spec-validator
+    #   核对文档)—— 它们抓到过两个真 bug(G-39 / G-41)。
+    #   ★ 但【抓得到】不等于【一直在跑】 ★
+    #     它们要第三方包,CI 的"构建期零网络、零 Python"里本来没有它们的位置
+    #     ⇒ 于是它们只存在于文档里 ⇒ 谁想得起就手动跑一次 ⇒ 会腐烂。
+    #   ⇒ G-42 补了 scripts/run_independent_judges.ps1(一条命令跑完两个)
+    #     并把它接进了 .github/workflows/build.yml。
+    #   ★ 这条判据守的是"接进 CI"这句【承诺】别烂掉:
+    #     裁判被 runner 调用了吗?runner 还在 workflow 里吗?
+    #     workflow 还区分红(退出码 1 = 缺陷)与黄(2 = 环境没准备好)吗?
+    #     新写的裁判忘了登记,有没有东西拦?
+    #   纯静态(不装包、不起服务器),几毫秒跑完 ⇒ 可以进流水线。
+    add_test(NAME tst_JudgeRegistry
+        COMMAND ${Python3_EXECUTABLE} ${HMI_SRC_DIR}/../scripts/check_judge_registry.py)
+    # ★ 2026-11-17 (G-42):上面那条判据的【负向对照】。
+    #   它把"独立裁判的登记状态"这条判据拆掉(拿一份【临时副本】当仓库),
+    #   断言判据变红 —— 五组变异:去掉 runner 对一个裁判的引用 /
+    #   去掉 workflow 对 runner 的引用 / 去掉 # JUDGE-CI 声明 /
+    #   新加一个没写声明的裁判状脚本 / 去掉本判据自己的 ctest 登记。
+    #   ★ 与别的 negctl 不同:它【不改工作区】(改的是临时副本)⇒ 可以进流水线。
+    add_test(NAME tst_JudgeRegistryNegCtl
+        COMMAND ${Python3_EXECUTABLE} ${HMI_SRC_DIR}/../scripts/negctl_judge_registry.py)
 else()
     # 找不到 Python 就把这些【标掉】,而不是让 ctest 报失败 ——
     # 判据检查是守门,不是被测对象;守门缺席不该让整条流水线红。
     message(WARNING
         "没找到 Python3 解释器 —— tst_QObjectDetection / tst_QObjectNegCtl "
         "/ tst_Ps1Encoding / tst_NegctlRegistry / tst_CtestEnv "
+        "/ tst_VcxprojWriteback / tst_OpcUaVendor / tst_JudgeRegistry "
+        "/ tst_JudgeRegistryNegCtl "
         "被禁用(它们守的是 sync_vcxproj.py 的 Q_OBJECT 判据、"
-        ".ps1 的落盘形态、负向对照的登记状态、ctest 目标的运行环境)")
+        ".ps1 的落盘形态、负向对照的登记状态、ctest 目标的运行环境、"
+        "vcxproj 写回路径、入库的 OPC UA 第三方件、"
+        "独立裁判的登记状态、那条判据自己的负向对照)")
     add_test(NAME tst_QObjectDetection
         COMMAND ${CMAKE_COMMAND} -E echo "SKIPPED: 没有 Python3 解释器")
     set_tests_properties(tst_QObjectDetection PROPERTIES DISABLED TRUE)
@@ -705,6 +793,24 @@ else()
     add_test(NAME tst_CtestEnv
         COMMAND ${CMAKE_COMMAND} -E echo "SKIPPED: 没有 Python3 解释器")
     set_tests_properties(tst_CtestEnv PROPERTIES DISABLED TRUE)
+    # ★ 2026-11-16:这两条也是 Python 判据 ⇒ 同样要有"缺席"的占位。
+    #   (原先只补了前五条,tst_VcxprojWriteback 漏了 ⇒ 没 Python 的机器上
+    #    这个目标【根本不存在】而不是"被标掉"—— 两种情况的区别是
+    #    前者让 ctest -N 的目标数对不上。)
+    add_test(NAME tst_VcxprojWriteback
+        COMMAND ${CMAKE_COMMAND} -E echo "SKIPPED: 没有 Python3 解释器")
+    set_tests_properties(tst_VcxprojWriteback PROPERTIES DISABLED TRUE)
+    add_test(NAME tst_OpcUaVendor
+        COMMAND ${CMAKE_COMMAND} -E echo "SKIPPED: 没有 Python3 解释器")
+    set_tests_properties(tst_OpcUaVendor PROPERTIES DISABLED TRUE)
+    # ★ 2026-11-17 (G-42):同样要有"缺席"的占位(理由见上面 tst_VcxprojWriteback
+    #   那段:【缺席】和【被标掉】不是一回事 —— 前者会让 ctest -N 的目标数对不上)。
+    add_test(NAME tst_JudgeRegistry
+        COMMAND ${CMAKE_COMMAND} -E echo "SKIPPED: 没有 Python3 解释器")
+    set_tests_properties(tst_JudgeRegistry PROPERTIES DISABLED TRUE)
+    add_test(NAME tst_JudgeRegistryNegCtl
+        COMMAND ${CMAKE_COMMAND} -E echo "SKIPPED: 没有 Python3 解释器")
+    set_tests_properties(tst_JudgeRegistryNegCtl PROPERTIES DISABLED TRUE)
 endif()
 # ★ 2026-10-10:TcpClient 重连退避状态机(改善清单 #2/#10)
 #   TcpClient 从阶段 1 就是核心类,但此前【一个测试都没有】。
@@ -894,35 +1000,6 @@ target_compile_options(tst_ActionTemplate PRIVATE /utf-8)
 target_compile_definitions(tst_ActionTemplate PRIVATE HMI_SRC_DIR_STRING="${HMI_SRC_DIR}")
 add_test(NAME tst_ActionTemplate COMMAND tst_ActionTemplate)
 
-# ============================================================================
-# ★ 2026-11-11 (G-31-e):给【每一个】ctest 目标钉死两件事
-# ============================================================================
-#
-#  ① QT_QPA_PLATFORM=offscreen
-#     --------------------------------------------------------------
-#     以前 45 个测试各写一行 qputenv("QT_QPA_PLATFORM","offscreen"),
-#     全都写在 initTestCase()/init() 里 —— 而那两处是 QTest::qExec
-#     内部调的,也就是在 QApplication 构造【之后】⇒ 那 45 行【全是无效的】。
-#     实测(2026-11-11):tst_BarControl(第 19 行就写着那行)在
-#     QT_QPA_PLATFORM=bogusplatform 下【挂死 20 秒】(QPA 插件加载失败后
-#     弹对话框等输入),offscreen 下才 EXIT=0 —— 证明那行什么也没做。
-#
-#     ⇒ 真正的开关在 CMake 的 ENVIRONMENT 属性上(进程起之前就有)。
-#       本地不再依赖 build_tests.ps1 第 56 行那次 qputenv,
-#       CI 也不再依赖 build.yml 里那个 env: —— 两边走同一条路。
-#     ★ 这不是"给测试加限制",是【把测试的环境固定下来】:
-#       以前本地(忘了跑 build_tests.ps1)跑的是"带真窗口的 windows 平台",
-#       CI 跑的是 offscreen —— 同一份代码,两条渲染路径。
-#
-#  ② TIMEOUT 600
-#     --------------------------------------------------------------
-#     ctest 默认【不限时】。一个挂死的测试(比如 QPA 平台不对 ⇒ 弹框等输入)
-#     会一路吃到 GitHub Actions 的 timeout-minutes: 120,
-#     整条流水线被掐成 `cancelled` —— 而 `cancelled` 和"测试超时"
-#     在界面上几乎长得一样,排查成本极高。
-#     ⇒ 给挂死设一个上限,让它变成【一条红色的失败】,而不是掐掉整条流水线。
-#     (tst_LoggingFileUnavailable 自己设了 60 秒 —— 日志文件打不开那个现场
-#      本来就该快点红,不动它。)
 # ★ 崩溃 dump 消费端(2026-10-14)。修的是"pending.txt 写了 28 天没人读"那条:
 #   dumpDirectory() 依赖调用方先设好 org/app,而 main() 当时把元数据排在
 #   install()/hasPendingDump()【后面】,于是写和读落在两个不同目录。
@@ -942,6 +1019,55 @@ add_hmi_test(tst_CommTracePanel)
 target_compile_definitions(tst_CommTracePanel PRIVATE HMI_SRC_DIR_STRING="${HMI_SRC_DIR}")
 
 option(HMI_ENABLE_COVERAGE "Enable coverage build" OFF)
+
+# ★★★ 阶段 G(2026-11-13):REST 层的判据 ★★★
+#
+# 【为什么这九个文件要分开】
+#   REST 这一层从下到上有五层,每一层坏掉的现场表现【完全不同】:
+#     TokenStore 坏 ⇒ token 找不到 ⇒ 全站 401
+#     RestAuth  坏 ⇒ 401/403 判错 ⇒ 能写的人被拒,或不该能写的放行
+#     RestQuery 坏 ⇒ 时间/等级/区域过滤错 ⇒ 报警查出来的不是要的
+#     Dto       坏 ⇒ 字段缺失 ⇒ 客户端解析不到它要的东西
+#     RestApi   坏 ⇒ 业务判断错 ⇒ 写越权/写只读点位的闸门失效
+#     RestServer坏 ⇒ 路由/状态码/Content-Type 错 ⇒ 请求根本调不通
+#   混在一个文件里,红的时候不知道是哪一层 ⇒ 现场排查成本极高。
+#   而且——★ 写通道的闸门只有一个实现(qwhmi::plc::writeVariable),
+#     ControlBase 和 REST 都调它。所以闸门本身要有独立的判据文件。
+#
+# 【为什么不用 add_hmi_test 的地方】
+#   这九个都不读磁盘上的源码文本 ⇒ 直接 add_hmi_test 即可。
+add_hmi_test(tst_VariableWriteRequest)   # 写闸门(所有写通道共用的唯一实现)
+add_hmi_test(tst_RestQuery)              # 查询参数解析
+add_hmi_test(tst_TagDto)                 # 点位 JSON
+add_hmi_test(tst_AlarmDto)               # 报警 JSON(活动/历史两套字段)
+add_hmi_test(tst_ApiTokenStore)          # token 表(哈希/吊销/过期/存盘)
+add_hmi_test(tst_RestAuth)               # 鉴权(8 种拒绝原因 + 401/403 分界)
+add_hmi_test(tst_RestApi)                # 业务层(健康/列表/写/token 全流程)
+add_hmi_test(tst_RestServer)             # 端到端(真 socket:路由/状态码/Content-Type)
+add_hmi_test(tst_OpenApiDoc)             # OpenAPI 文档(★ 跟真实路由逐条比对)
+
+# ============================================================================
+# ★★★ 阶段 G · G1:OPC UA 的判据 ★★★
+# ============================================================================
+#
+# 【为什么分三个文件,而不是一个大文件】
+#   OPC UA 这一层从下到上有三层,坏掉的现场表现【完全不同】:
+#     类型映射坏 ⇒ 值悄悄变了(UInt16 回绕成 65535 —— 最危险的一种)
+#     语义层坏 ⇒ 写闸失效(只读点位能被写 / 超范围能写进去)
+#     服务器坏 ⇒ 客户端连不上 / 浏览不到 / 读不到
+#   混在一起的话,红的时候分不清是哪一层 —— 而这三层的排查成本差着十倍。
+#
+# 【tst_OpcUaServer 为什么最要紧】
+#   阶段 G 的两条验收标准("UaExpert 能浏览所有 Tag"、
+#   "OPC UA 写一个 Tag,HMI UI 立即更新")只能靠【真客户端 + 真服务器】验。
+#   前两个文件全绿也证明不了"网络上这一路通" ——
+#   那种故障的现场表现是:语义全对,客户端就是连不上。
+#   ★ 它起一个真的 OPC UA 服务器(随机端口) + 一个真的 open62541 客户端,
+#     客户端跑在【另一个线程】(open62541 客户端的同步调用会阻塞在
+#     自己的事件循环里等回包,而服务器只在主线程被 iterate ⇒ 同线程必死锁)。
+add_hmi_test(tst_OpcUaValueMap)    # 类型映射(纯函数)
+add_hmi_test(tst_OpcUaTagBridge)   # 点位桥(读写语义,不起服务器)
+add_hmi_test(tst_OpcUaServer)      # 端到端(真客户端连真服务器)
 
 # ============================================================================
 # ★★★ 每个 ctest 目标的运行环境 —— 必须放在【本文件的最后】★★★
@@ -973,6 +1099,26 @@ option(HMI_ENABLE_COVERAGE "Enable coverage build" OFF)
 #     (tst_LoggingFileUnavailable 自己设了 60 秒 —— 日志文件打不开那个现场
 #      本来就该快点红,不动它。)
 #
+#  ③ QT_ASSUME_STDERR_HAS_CONSOLE=1(2026-11-16 · G-39 收尾时发现)
+#     --------------------------------------------------------------
+#     ★ 为什么:在本机上 `ctest --output-on-failure` 对 Qt Test 目标
+#       【看不到任何失败细节】—— 只印一行 "***Failed",一行原因都没有。
+#     实测(2026-11-16):
+#       直接跑 tst_TagDto.exe            ⇒ 控制台【一个字都没有】
+#       cmd 重定向到文件                 ⇒ 文件【0 字节】
+#       ctest --output-on-failure        ⇒ 失败时也只有 "***Failed"
+#       加 QT_ASSUME_STDERR_HAS_CONSOLE=1 ⇒ 同样的重定向拿到 1195 字节
+#                                        (完整的 PASS/FAIL/QDEBUG 逐行)
+#     根因:Qt 6 在 Windows 上把 QtTest 的日志写到 stdout 时,要先确认
+#       "stdout/stderr 是真控制台";被重定向到管道/文件时它改走
+#       OutputDebugString ⇒ 【输出全部丢失】。
+#       而 ctest 抓输出抓的就是管道 ⇒ 失败细节天然看不见。
+#     ⇒ 这个变量就是告诉 Qt"别怀疑,按有控制台处理"。
+#     ★ 为什么不是"把日志改成写文件":QtTest 的默认目的地是 stdout,
+#       改目的地要改每个测试的代码(130 处)⇒ 而根因是一个环境变量。
+#     ★ Linux(CI)上这个变量【没有作用】⇒ 只修 Windows 本地,不影响 CI。
+#     ★ 落盘形态:CMake 的 ENVIRONMENT 属性里用 ";" 分隔多个变量。
+#
 #  ★★ 为什么必须放在【本文件最后】★★
 #     属性是在【配置时】写进生成文件的;这个循环遍历的是
 #     "到目前为止已经登记的目标"。循环后面再写 add_test,
@@ -987,12 +1133,12 @@ foreach(HMI_T ${HMI_ALL_TESTS})
     if(HMI_T STREQUAL "tst_LoggingFileUnavailable")
         # 这条自己设了 60 秒超时(日志目录打不开那个现场本来就该快点红)——不动它
         set_tests_properties(${HMI_T} PROPERTIES
-            ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
+            ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_ASSUME_STDERR_HAS_CONSOLE=1")
     else()
         set_tests_properties(${HMI_T} PROPERTIES
-            ENVIRONMENT "QT_QPA_PLATFORM=offscreen"
+            ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_ASSUME_STDERR_HAS_CONSOLE=1"
             TIMEOUT 600)
     endif()
 endforeach()
 list(LENGTH HMI_ALL_TESTS HMI_TEST_COUNT)
-message(STATUS "G-31-e:已给 ${HMI_TEST_COUNT} 个 ctest 目标钉死 QT_QPA_PLATFORM=offscreen + TIMEOUT 600")
+message(STATUS "G-31-e:已给 ${HMI_TEST_COUNT} 个 ctest 目标钉死 QT_QPA_PLATFORM=offscreen + QT_ASSUME_STDERR_HAS_CONSOLE=1 + TIMEOUT 600")

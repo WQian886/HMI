@@ -58,6 +58,11 @@
 #include "auth/InactivityWatcher.h"
 #include "auth/UIPermission.h"  // ★ B4(2026-09-17):托盘"用户管理"绑 ManageUsers
 #include "auth/AuditLog.h"      // ★ B5(2026-09-17):操作审计日志
+#include "rest/RestApi.h"      // ★ 阶段 G(2026-11-13):REST 业务层
+#include "rest/RestServer.h"   // ★ 阶段 G(2026-11-13):REST 服务器(接线层)
+#include "opcua/OpcUaServer.h" // ★ 阶段 G(2026-11-13):OPC UA 服务器(接线层)
+
+#include <memory>              // ★ 阶段 G:RestApi 的所有权(unique_ptr)
 
 #include <QApplication>
 #include <QGuiApplication>
@@ -531,6 +536,97 @@ int main(int argc, char *argv[])
         }
     }
 
+    // ★★★ 阶段 G · G2/G3/G4(2026-11-13):起 REST 服务 ★★★
+    //
+    //   【为什么建在 main 里,而不是 hmi 窗口里】
+    //     REST 要两边的数据:
+    //       变量表 / 报警表 / 报警历史  →  在窗口里(窗口是它们的持有者)
+    //       用户表 UserManager         →  在 main 里(生命周期到 main 退出)
+    //     两个持有者都在 main 里 ⇒ 服务建在 main,窗口只出数据(hmi.h 里三个
+    //     只读入口就是为这个加的)。
+    //
+    //   【为什么放在 --project 处理【之后】】
+    //     上面所有 return(工程加载失败 → return 2)都在这条线之前,
+    //     ⇒ 走到这里的路径只有一条,服务也就只有这一处会起。
+    //     放在前面的话,"服务起了 → 随后 return 2 退出"会留下一条
+    //     "起过又没起成"的日志,徒增排查噪音。
+    //
+    //   【起不来怎么办 —— 只记告警,程序照常跑】
+    //     REST 是【多出来的能力】,它起不来不该让整个 HMI 停机。
+    //     最常见的原因是端口被占(另一个实例还在跑)。
+    //     ⇒ 这里绝不能 exit()。
+    //
+    //   【配置从哪来】
+    //     HMI_REST_ADDRESS(默认 127.0.0.1,只听回环)
+    //     HMI_REST_PORT(默认 8080;设成 0 = 不起服务)
+    std::unique_ptr<qwhmi::rest::RestApi> restApi;
+    qwhmi::rest::RestServer* restServer = nullptr;
+    {
+        const auto restCfg = qwhmi::rest::RestServer::configFromEnvironment();
+        if (restCfg.enabled) {
+            restApi = std::make_unique<qwhmi::rest::RestApi>(
+                window.variableManager(),
+                window.alarmManager(),
+                window.alarmRecorder(),
+                &userMgr);
+            // ★ 挂在窗口名下:窗口先死,服务跟着死 ——
+            //   服务比 userMgr 活得久(不然它手里的用户表指针会先悬空)。
+            restServer = new qwhmi::rest::RestServer(restApi.get(), &window);
+            QString restErr;
+            if (restServer->start(restCfg, &restErr)) {
+                qCInfo(hmiApp) << "[main] REST 服务已启动:" << restServer->baseUrl()
+                               << "| 接口文档:" << restServer->baseUrl()
+                               << "/api/v1/docs";
+            } else {
+                qCWarning(hmiApp) << "[main] ★ REST 服务没起来(不影响 HMI 本体):" << restErr;
+            }
+        } else {
+            qCInfo(hmiApp) << "[main] REST 服务未启用(HMI_REST_PORT=0)";
+        }
+    }
+
+    // ★★★ 阶段 G · G1(2026-11-13):起 OPC UA 服务 ★★★
+    //
+    //   【为什么建在 main 里,而不是 hmi 窗口里】
+    //     跟 REST 一个道理:变量表 / 报警表都在窗口里(窗口是持有者)。
+    //
+    //   【为什么必须建在 main 里 —— 线程】
+    //     open62541 的事件循环【没有自己的线程】——
+    //     UA_Server_run_iterate() 在哪个线程调,网络收发和读/写回调就在哪个线程跑。
+    //     它的迭代定时器是 main 线程的定时器 ⇒ 回调里碰 Variable 就是主线程碰,
+    //     而 Variable 是【无锁的】(见 src/plc/VariableWriteRequest.h 的说明)。
+    //     ★ 千万别把服务器搬到后台线程 —— 那会让 Variable 变成跨线程访问,
+    //       而本仓库的 Variable / VariableManager 全是单线程假设。
+    //
+    //   【起不来怎么办 —— 只记告警,程序照常跑】
+    //     同 REST:OPC UA 是【多出来的能力】,它起不来不该让整个 HMI 停机。
+    //     最常见的原因是端口被占(4840 撞了别的程序)。
+    //
+    //   【配置从哪来】
+    //     HMI_OPCUA_ENABLED(默认开) / HMI_OPCUA_ADDRESS(默认 127.0.0.1,只听回环)
+    //     HMI_OPCUA_PORT(默认 4840;设成 0 = 不起服务)
+    //     HMI_OPCUA_SECURE(默认 0 = SecurityPolicy#None;设成 1 = Sign/SignAndEncrypt)
+    qwhmi::opcua::OpcUaServer* opcuaServer = nullptr;
+    {
+        const auto uaCfg = qwhmi::opcua::OpcUaServer::configFromEnvironment();
+        if (uaCfg.enabled) {
+            // ★ 挂在窗口名下:窗口先死,服务跟着死。
+            //   (不过下面退出前还会显式 stop() 一次 —— 见"退出顺序"那段。)
+            opcuaServer = new qwhmi::opcua::OpcUaServer(
+                window.variableManager(), window.alarmManager(), &window);
+            QString uaErr;
+            if (opcuaServer->start(uaCfg, &uaErr)) {
+                qCInfo(hmiApp) << "[main] OPC UA 服务已启动:" << opcuaServer->endpointUrl()
+                               << "| 已暴露点位:" << opcuaServer->tagNodeCount()
+                               << "| 安全模式:" << (uaCfg.secure ? "Sign/SignAndEncrypt" : "None");
+            } else {
+                qCWarning(hmiApp) << "[main] ★ OPC UA 服务没起来(不影响 HMI 本体):" << uaErr;
+            }
+        } else {
+            qCInfo(hmiApp) << "[main] OPC UA 服务未启用(HMI_OPCUA_PORT=0)";
+        }
+    }
+
     if (!parser.isSet(minimizeOpt)) {
         window.show();
     } else {
@@ -549,17 +645,31 @@ int main(int argc, char *argv[])
     //          (std::bad_alloc / std::system_error 等)会穿透到 main → 默认 std::terminate
     //   【改法】catch 弹 QMessageBox + 返回非 0,免得直接闪退用户看不到任何信息
     //   【参照】docs/改善清单.md #21
+    int exitCode = 0;
     try {
-        return app.exec();
+        exitCode = app.exec();
     } catch (const std::exception& e) {
         qCCritical(hmiApp) << "未捕获 C++ 异常:" << e.what();
         QMessageBox::critical(nullptr, QObject::tr("HMI 异常"),
             QObject::tr("程序异常退出:\n%1").arg(e.what()));
-        return 1;
+        exitCode = 1;
     } catch (...) {
         qCCritical(hmiApp) << "未捕获未知异常";
         QMessageBox::critical(nullptr, QObject::tr("HMI 异常"),
             QObject::tr("程序异常退出(未知错误)"));
-        return 2;
+        exitCode = 2;
     }
+
+    // ★ 阶段 G:退出前先把 REST 服务停掉。
+    //   【顺序有讲究】先停服务(不再接请求),它持有的 RestApi 才析构。
+    //   反过来的话,服务还在监听,而业务层已经被释放了 ——
+    //   那一刻正好进来一个请求,就是一次访问已释放的内存。
+    if (restServer) restServer->stop();
+    // ★ 阶段 G · G1:退出前先把 OPC UA 服务停掉。
+    //   【为什么必须在窗口死之前】OPC UA 的回调里会碰 Variable,
+    //   而 VariableManager 是窗口的成员 —— 窗口先死的话,
+    //   最后一个包到达时回调摸到的就是已释放的对象。
+    //   stop() 会先停掉网络收发,再释放 UA 服务器 ⇒ 此后不会再有回调。
+    if (opcuaServer) opcuaServer->stop();
+    return exitCode;
 }

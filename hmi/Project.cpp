@@ -10,8 +10,7 @@
 #include "AlarmManager.h"
 #include "Alarm.h"
 #include "ActionManager.h"
-#include "ThresholdAlarmChecker.h"   // ★ 6.3 需要:loadFromFile 构造 Checker
-#include "ThresholdAlarmChecker.h"   // ★ 6.2 需要:dynamic_cast 用
+#include "ThresholdAlarmChecker.h"   // ★ 6.3 需要:loadFromFile 构造 Checker;6.2 需要:dynamic_cast 用
 #include "TcpClient.h"
 #include "JsonSerializer.h"
 #include "logging/Logging.h"

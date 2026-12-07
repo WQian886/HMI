@@ -453,8 +453,8 @@ void TestAlarmRecorder::clearAll_alsoClearsArchive() {
 //
 // alarmRecovered 从 (qint64) 变成 (qint64, const Alarm&)。全仓有两个消费者
 // 是老签名,只接 id:
-//   - hmi::onAlarmRecovered(qint64)          hmi.cpp:1350
-//   - AlarmListControl::onAlarmRecovered(qint64)  AlarmListControl.h:49
+//   - hmi::onAlarmRecovered(qint64)          hmi.cpp:2280
+//   - AlarmListControl::onAlarmRecovered(qint64)  AlarmListControl.h:114
 // 两者都只按 id 更新一行文字,不读 Alarm 内容。
 //
 // 【为什么专门写测试而不是"读一眼就知道"】

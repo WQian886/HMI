@@ -1,5 +1,10 @@
 ﻿cmake_minimum_required(VERSION 3.21)
-project(hmi LANGUAGES CXX)
+# ★ 阶段 G(2026-11-13):加 C 语言。
+#   理由:open62541 的合并版是【C】源码(hmi/3rdparty/open62541/open62541.c),
+#   mbedTLS 也是 C。只声明 CXX 的话,CMake 会把 .c 当成"不认识的后缀"——
+#   有的版本直接报错,有的版本悄悄跳过 ⇒ 编出来一个没有 OPC UA 的程序,
+#   而且【不报任何错】。
+project(hmi LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -18,24 +23,37 @@ set(CMAKE_AUTORCC ON)
 #   【怎么做到既不改行为又不写死】优先用环境变量(本机 build.ps1 正是
 #   设了 $env:QTDIR 之后才 --preset Qt-Debug 的,那个 preset 把它
 #   映射到 CMAKE_PREFIX_PATH);环境变量没有时才退回本机默认路径。
-if(NOT CMAKE_PREFIX_PATH AND DEFINED ENV{CMAKE_PREFIX_PATH})
+if(NOT CMAKE_PREFIX_PATH AND DEFINED ENV{CMAKE_PREFIX_PATH} AND NOT "$ENV{CMAKE_PREFIX_PATH}" STREQUAL "")
     set(CMAKE_PREFIX_PATH "$ENV{CMAKE_PREFIX_PATH}")
-elseif(NOT CMAKE_PREFIX_PATH AND DEFINED ENV{QTDIR})
+elseif(NOT CMAKE_PREFIX_PATH AND DEFINED ENV{QTDIR} AND NOT "$ENV{QTDIR}" STREQUAL "")
     set(CMAKE_PREFIX_PATH "$ENV{QTDIR}")
 elseif(NOT CMAKE_PREFIX_PATH)
     set(CMAKE_PREFIX_PATH "D:/Qt/6.8.3/msvc2022_64")   # 本机兜底,CI 上不会走到
 endif()
 
-find_package(Qt6 6.5 REQUIRED COMPONENTS Core Gui Network Widgets PrintSupport SerialBus Sql)
+# ★ 2026-11-13(阶段 G):Qt 版本下限 6.5 → 6.8,加 HttpServer 模块。
+#   为什么下限要抬:
+#     · QHttpServer 的【路径参数】("/api/v1/tags/<arg>")是 Qt 6.8 才有的
+#       (6.5 只有 listen(),没有 bind(QTcpServer*),也没有 <arg>)。
+#     · 6.8 还移除了 QHttpServer::listen() —— 端口得自己开 QTcpServer 再 bind。
+#   README 与 CI 用的都是 6.8.3,那个下限本来就是过期写法。
+#   HttpServer 模块:阶段 G 的 REST API 用它(QHttpServer)。
+find_package(Qt6 6.8 REQUIRED COMPONENTS Core Gui Network Widgets PrintSupport SerialBus Sql HttpServer)
 
 qt_standard_project_setup()
+
+# ★ 阶段 G(2026-11-13):OPC UA 后端(open62541 + mbedTLS)。
+#   这一份 cmake/OpcUa.cmake 【主工程和测试工程共用】——
+#   两边各写一份的话,open62541 的编译配置迟早漂
+#   (最典型的漂:mbedTLS 的 MBEDTLS_USER_CONFIG_FILE 只在一边生效 ⇒
+#    两边结构体布局不一样 ⇒ 玄学崩溃,而编译期完全无感)。
+include(cmake/OpcUa.cmake)
 
 # 显式列出全部源/头文件 —— 任何新增都必须更新这里
 set(SOURCES
     main.cpp
     hmi.cpp
     TcpClient.cpp
-    ModbusDemo.cpp
     ModbusMaster.cpp   # 阶段 2 第 4 课补图 —— 不加进 SOURCES 会导致链接错误
     Variable.cpp       # 阶段 3.1:Variable 数据模型
     VariableManager.cpp # 阶段 3.1:变量管理器
@@ -162,12 +180,33 @@ set(SOURCES
     #   而且"动作有哪些种类"整段写死在 ActionManager 里 ——
     #   后者不在 hmi_core 里 ⇒ 没有任何一条单测能看见它。
     src/action/ActionTemplate.cpp
+    # ★ 阶段 G(2026-11-13):变量写入闸 —— 所有"写通道"的唯一实现。
+    #   控件写回(ControlBase)和远程写(REST / OPC UA)共用这一份,
+    #   免得出现"画面上写不进的值接口能写进去"这种双份闸。
+    src/plc/VariableWriteRequest.cpp
+    # ★ 阶段 G(2026-11-13):API token 表 —— 远程写的钥匙(可吊销/可过期/只存哈希)
+    src/auth/ApiTokenStore.cpp
+    # ★ 阶段 G(2026-11-13):REST 层 —— 业务处理 / 接线 / 文档
+    src/rest/RestQuery.cpp
+    src/rest/TagDto.cpp
+    src/rest/AlarmDto.cpp
+    src/rest/RestAuth.cpp
+    src/rest/RestApi.cpp
+    src/rest/RestServer.cpp
+    src/rest/OpenApiDoc.cpp
+    # ★ 阶段 G(2026-11-13):OPC UA 层。
+    #   OpcUaValueMap  —— 值类型映射(纯函数)
+    #   OpcUaTagBridge —— 点位桥(读写语义,可脱离服务器单测)
+    #   OpcUaServer   —— 接线层(节点树 + 网络收发)
+    #   三层分开的理由见各自文件头的注释。
+    src/opcua/OpcUaValueMap.cpp
+    src/opcua/OpcUaTagBridge.cpp
+    src/opcua/OpcUaServer.cpp
 )
 
 set(HEADERS
     hmi.h
     TcpClient.h
-    ModbusDemo.h
     ModbusMaster.h
     Variable.h
     VariableManager.h
@@ -260,6 +299,22 @@ set(HEADERS
     src/state/StateMachinePolicy.h
     # ★ F 阶段(2026-11-09):联动模板(纯逻辑 + 抽象出口,无 Q_OBJECT)
     src/action/ActionTemplate.h
+    # ★ 阶段 G(2026-11-13):变量写入闸(纯函数,无 Q_OBJECT)
+    src/plc/VariableWriteRequest.h
+    # ★ 阶段 G(2026-11-13):API token 表(纯数据 + 静态函数,无 Q_OBJECT)
+    src/auth/ApiTokenStore.h
+    # ★ 阶段 G(2026-11-13):REST 层
+    src/rest/RestQuery.h
+    src/rest/TagDto.h
+    src/rest/AlarmDto.h
+    src/rest/RestAuth.h
+    src/rest/RestApi.h
+    src/rest/RestServer.h
+    src/rest/OpenApiDoc.h
+    # ★ 阶段 G(2026-11-13):OPC UA 层
+    src/opcua/OpcUaValueMap.h
+    src/opcua/OpcUaTagBridge.h
+    src/opcua/OpcUaServer.h
 )
 
 set(FORMS
@@ -349,6 +404,8 @@ target_link_libraries(hmi PRIVATE
     Qt6::PrintSupport  # ★ D.2:QCustomPlot 需要 QPrinter(虽然我们不打印,但 QCP 头文件 include)
     Qt6::SerialBus
     Qt6::Sql        # ★ D.1(2026-09-18):SQLite 历史库
+    Qt6::HttpServer # ★ 阶段 G(2026-11-13):REST API
+    hmi_opcua       # ★ 阶段 G(2026-11-13):OPC UA 后端(open62541 + mbedTLS)
 )
 
 # 中文字符串源码用 UTF-8 编码,需告诉 MSVC
