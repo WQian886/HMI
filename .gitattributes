@@ -27,3 +27,25 @@
 #     不会:索引里这 18 个 .ps1 【本来就已经是 LF】(git ls-files --eol 全是 i/lf),
 #     加属性只是把【checkout 落盘形态】统一,blob 一个字节都不用改。
 *.ps1 text eol=crlf
+
+# ★ 2026-11-16(阶段 G):vendor 的第三方源码按【字节】入库 —— 不做任何行尾转换。
+#
+#   为什么(这是【实测出来的】CI 事故,不是预防性规矩):
+#     · 仓库 core.autocrlf=true,而 hmi/3rdparty/open62541/ 与 hmi/3rdparty/mbedtls/
+#       是从上游压缩包解压进来的【纯 LF】文件(没有 NUL ⇒ git 认它们是【文本】);
+#     · 本机工作区从没被重新 checkout 过 ⇒ 一直是 LF ⇒
+#       那个【按字节算哈希】的判据(tst_OpcUaVendor)在本机【永远绿】;
+#     · CI 上 checkout 会把 LF 写成 CRLF ⇒ 哈希必然对不上 ⇒ 流水线红。
+#       2026-11-16 实测:checkout 后 2,838,161 → 2,885,950 字节,
+#       SHA256 0A66CA92… → 02895E03…(与 scripts/patch_open62541_win32.py
+#       里的期望值对不上)。
+#     ⇒ 这就是本仓库第二次栽在"本地绿 ≠ CI 绿"上(第一次是 .ps1 的行尾)。
+#
+#   `-text` = 不做任何行尾转换:入库是什么字节,checkout 就是什么字节 ⇒
+#   同一个提交在任何机器上落盘形态一致 ⇒ 哈希判据在任何机器上给同一个答案。
+#
+#   ★ 范围只圈这两个【新 vendor】目录 ★
+#     3rdparty 里已入库的 qcustomplot(6 个文件)是这条规矩之前就在的,
+#     不动它 —— 改【已入库】文件的属性是另一件事,不在这一轮范围内。
+hmi/3rdparty/open62541/** -text
+hmi/3rdparty/mbedtls/** -text
