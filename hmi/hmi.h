@@ -52,7 +52,11 @@ class hmi : public QMainWindow
     Q_OBJECT
 
 public:
-    hmi(QWidget *parent = nullptr);
+    // ★ 2026-12-16:第二个参数 = 现场只读模式(main.cpp 的 --field-mode 传进来)。
+    //   true 时:调试面板整个隐藏、手动发送 / 连接 / Modbus 写一律拒、
+    //   写调度器一帧写都不发、标题栏标注【现场只读】。
+    //   默认 false = 行为与以前完全一样。
+    hmi(QWidget *parent = nullptr, bool fieldMode = false);
     ~hmi();
 
     // ★ 2026-10-21:命令行 --project 的落地入口
@@ -107,6 +111,9 @@ public:
     //     但不挡 anybody —— 脚本能自己看到"启动时工程没加载成"。
     void setModalAlertsEnabled(bool enabled) { modalAlertsEnabled_ = enabled; }
     bool modalAlertsEnabled() const { return modalAlertsEnabled_ && s_modalAlertsEnabledGlobally; }
+
+    // ★ 2026-12-16:当前是不是现场只读模式
+    bool fieldMode() const { return fieldMode_; }
 
     // ★ 2026-10-21:全局版的"不许弹模态框"开关
     //
@@ -191,6 +198,9 @@ private slots:
     //   变量至今没有 UI 入口,plcId 只能手改 JSON 或导 CSV ——
     //   多 PLC 配了 3 台,却没有任何正常途径把变量分配给它们。
     void onVariableConfigClicked();
+    // ★ 2026-12-16:导点表 CSV —— TagImporter 从 D.7 起就有实现和测试,却一直没有入口,
+    //   现场想配 200 个点只能手改工程 JSON。
+    void onImportTagsClicked();
     void onExportVariablesClicked();
     void onExportAlarmsClicked();
     // 帮助 → "当前支持的功能":把程序的能力边界直接写在界面上。
@@ -358,6 +368,8 @@ private:
     // ★ 2026-10-21:能不能弹模态对话框(长跑模式关掉)
     //   默认 true = 正常交互模式;--soak 时由 main.cpp 设成 false。
     bool modalAlertsEnabled_ = true;
+    // ★ 2026-12-16:现场只读模式(构造函数第二个参数,构造后不变)
+    const bool fieldMode_ = false;
     QTimer *timer;  // 阶段 0 第 1 练:QTimer 成员变量(1 秒 counter)
     QTimer *resetTimer_ = nullptr;  // 阶段 1 第 2 练:复位定时器(3 秒单次,到点转 Stopped)
     QTimer *alarmBlinkTimer_ = nullptr;  // 阶段 5.4:严重级报警闪烁定时器(500ms 切亮/暗两相)

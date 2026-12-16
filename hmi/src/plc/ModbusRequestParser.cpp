@@ -111,7 +111,17 @@ bool parseRequestSpec(const QString& slaveText,
                        bool isRead,
                        RegisterKind kind,
                        RequestSpec* out,
-                       QString* errorReason) {
+                       QString* errorReason,
+                       bool allowWrite) {
+    // ---- ⓪ 现场只读模式:写请求一律拒(读照常) ----
+    //   ★ 放在【最前面】:先说"为什么不让发",再谈"填得对不对" ——
+    //     只报"从站号必须是整数"的话,操作员会先去改从站号,改完还是发不出去。
+    if (!isRead && !allowWrite) {
+        setError(errorReason,
+                 QStringLiteral("当前是【现场只读模式】—— 调试面板的写请求已禁用,只允许读。"));
+        return false;
+    }
+
     // ---- ① 从站号 ----
     int slaveId = 0;
     if (!validateSlaveId(slaveText, &slaveId, errorReason)) {

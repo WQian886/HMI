@@ -135,6 +135,15 @@ public:
     //   【它【不】证明什么】不代表"没有多连"或"写成功"。
     int pendingCount() const { return pending_.size(); }
 
+    // ★ 2026-12-16:现场只读模式的总闸。
+    //   false = 一帧写都不发(即使变量是 ReadWrite 且已标脏)。
+    //   【为什么闸在这里,而不是在各个写入口】写请求只有这一个出口:
+    //   控件写回 / 报警联动 / REST / OPC UA 全都只是"标脏",
+    //   真正发帧的只有 onTick。在出口设闸 = 一条规则管所有入口;
+    //   在入口逐个设闸,漏一处就漏一个入口,而漏掉的表现是"界面正常、PLC 被写"。
+    void setWritesEnabled(bool on) { writesEnabled_ = on; }
+    bool writesEnabled() const { return writesEnabled_; }
+
     // ★ 2b:driver 的 writeFinished 要接上来,但连接是【运行期】建的
     //   (PlcConnectionManager 每建一台才发一次 driverAdded)。
     //   所以不能像改之前那样在 start() 里 connect 一个固定对象 ——
@@ -216,4 +225,5 @@ private:
     quint32 nextReqId_ = 1;                            // 请求 id 自增
     QList<WriteAuditEntry> auditLog_;                  // 阶段 4.x 写审计日志
     QSet<QString> hooked_;                             // 已接 writeFinished 的 plcId
+    bool writesEnabled_ = true;                        // ★ 2026-12-16:现场只读模式总闸(默认开 = 行为不变)
 };

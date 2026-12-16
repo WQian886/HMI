@@ -1,0 +1,4 @@
+name,plcId,type,access,address,alias,expression
+Tank1_Temp,plc1,Int16,R,0,1#罐温度,
+Tank1_Press,plc1,Float,R,2,1#罐压力,
+Pump1_Current,plc1,UInt16,R,4,1#泵电流,

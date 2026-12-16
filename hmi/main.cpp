@@ -1,4 +1,4 @@
-﻿// ============================================================================
+// ============================================================================
 // 阶段 A · 集成版 main.cpp
 //
 // 文件职责:整合所有 A 阶段子系统,定义程序启动顺序(顺序很重要)。
@@ -148,7 +148,11 @@ int main(int argc, char *argv[])
         QObject::tr("配合 --soak 使用的用户名"), QStringLiteral("name"));
     QCommandLineOption soakPassOpt(QStringLiteral("soak-pass"),
         QObject::tr("配合 --soak 使用的密码"), QStringLiteral("pwd"));
+    // ★ 2026-12-16:现场只读模式(只读监控部署用)
+    QCommandLineOption fieldOpt(QStringLiteral("field-mode"),
+        QObject::tr("现场只读模式:调试面板隐藏,关闭一切往 PLC 写的通道"));
     parser.addOption(minimizeOpt);
+    parser.addOption(fieldOpt);
     parser.addOption(projectOpt);
     parser.addOption(installOpt);
     parser.addOption(removeOpt);
@@ -165,7 +169,10 @@ int main(int argc, char *argv[])
                       QSettings::NativeFormat);
         reg.setValue(QStringLiteral("QianWeiHMI"),
                      QStringLiteral("\"") + QDir::toNativeSeparators(QCoreApplication::applicationFilePath())
-                     + QStringLiteral("\" --minimize"));
+                     + QStringLiteral("\" --minimize")
+                     // ★ 2026-12-16:注册时带着 --field-mode,否则"装成只读"的那台机器
+                     //   重启后自启的是【可写】版本 —— 而现场没人会去看标题栏。
+                     + (parser.isSet(fieldOpt) ? QStringLiteral(" --field-mode") : QString()));
         reg.sync();
         return 0;
     }
@@ -319,6 +326,7 @@ int main(int argc, char *argv[])
     // ★ B1.3:加载 users.json + 首启引导
     //   soakMode 在这里先定下来:下面登录分支和自动注销两处都要读它。
     const bool soakMode = parser.isSet(soakOpt);
+    const bool fieldMode = parser.isSet(fieldOpt);
     const int loaded = auth::UserStore::load(userMgr);
     qCInfo(hmiApp) << "[main] userMgr 启动:load=" << loaded
                    << "hasUsers=" << (userMgr.hasUsers() ? "yes" : "no");
@@ -433,7 +441,7 @@ int main(int argc, char *argv[])
         hmi::setModalAlertsEnabledGlobally(false);
         qCInfo(hmiApp) << "[main] --soak 模式:禁止弹模态对话框(失败只记日志)";
     }
-    hmi window;
+    hmi window(nullptr, fieldMode);
     tray::SystemTray trayIcon(&window);
 
     // 启动 inactivity 监听(必须在主窗口 show 前 install + start)

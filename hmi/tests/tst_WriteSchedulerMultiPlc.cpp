@@ -1,4 +1,4 @@
-﻿// ============================================================================
+// ============================================================================
 // tst_WriteSchedulerMultiPlc —— 多 PLC 2b(2026-10-19):写侧按 plcId 路由
 //
 // 【这个 bug 为什么是全套里最严重的】
@@ -239,6 +239,9 @@ private slots:
     void writeFailed_oldSignatureStillEmitted();
     void writeFailed_newSignatureCarriesPlcId();
     void retryExhausted_stopsAndAlarms();
+
+    // ---------- 现场只读模式 ----------
+    void writesDisabled_sendsNothing_thenReenableSends();
 
 private:
     VariableManager*  vm_    = nullptr;
@@ -649,3 +652,24 @@ void tst_WriteSchedulerMultiPlc::retryExhausted_stopsAndAlarms() {
 
 QTEST_MAIN(tst_WriteSchedulerMultiPlc)
 #include "tst_WriteSchedulerMultiPlc.moc"
+// ---------------------------------------------------------------------------
+// 现场只读模式(2026-12-16):总闸关掉 ⇒ 一帧写都不发;再打开 ⇒ 照常发
+// ---------------------------------------------------------------------------
+void tst_WriteSchedulerMultiPlc::writesDisabled_sendsNothing_thenReenableSends() {
+    Variable* v = makeDirtyVar(QStringLiteral("V1"), QStringLiteral("plc1"), 100, 0x1111);
+    vm_->addVariable(v);
+
+    ws_->setWritesEnabled(false);
+    tick(ws_);
+
+    QCOMPARE(d1_->sent().size(), 0);      // ★ 一帧都没发
+    QCOMPARE(ws_->pendingCount(), 0);     // 也没登记在途(登记了就永远等不到 reply)
+    QVERIFY2(v->isDirty(), "变量仍应是脏的:闸只是不送,没有假装送过");
+
+    // 打开闸:同一个变量立刻照常发出去
+    ws_->setWritesEnabled(true);
+    tick(ws_);
+    QCOMPARE(d1_->sent().size(), 1);
+    QVERIFY(!d1_->sent().isEmpty());      // 先挡住空列表,后面的 at(0) 才不会 QFATAL
+    QCOMPARE(d1_->sent().at(0).addr, 100);
+}

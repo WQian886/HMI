@@ -72,6 +72,9 @@ private slots:
 
     // ---- 失败时【一个字段都不许通过】----
     void aRejectedRequest_leavesTheSpecUntouched();
+
+    // ---- 现场只读模式:写一律拒,读照常 ----
+    void write_isRejected_whenWritesAreNotAllowed();
 };
 
 // ---------------------------------------------------------------------------
@@ -286,6 +289,39 @@ void tst_ModbusRequestParser::aRejectedRequest_leavesTheSpecUntouched() {
     QVERIFY(!ok);
     QCOMPARE(spec.slaveId, 99);      // 没被动过
     QCOMPARE(spec.address, 12345);   // 没被动过
+}
+
+// ---------------------------------------------------------------------------
+// 现场只读模式(2026-12-16):allowWrite=false ⇒ 写一律拒,读照常
+// ---------------------------------------------------------------------------
+void tst_ModbusRequestParser::write_isRejected_whenWritesAreNotAllowed() {
+    RequestSpec spec;
+    spec.slaveId = 99;          // 哨兵:被拒时 out 一个字节都不许动
+    QString err;
+
+    // 写:字段全对,只因为"不许写"被拒
+    const bool okWrite = parseRequestSpec("1", "10", "7,8", /*isRead=*/false,
+                                          RegisterKind::HoldingRegisters, &spec, &err,
+                                          /*allowWrite=*/false);
+    QVERIFY2(!okWrite,
+             "现场只读模式下写请求必须被拒 —— 调试面板藏起来了,但藏起来不等于发不出去。");
+    QVERIFY2(err.contains("只读"),
+             qPrintable(QString("拒绝理由必须说清是【只读模式】,实际:「%1」").arg(err)));
+    QCOMPARE(spec.slaveId, 99);
+
+    // 读:同一组参数,照常通过
+    RequestSpec readSpec;
+    QString readErr;
+    QVERIFY2(parseRequestSpec("1", "10", "2", /*isRead=*/true,
+                              RegisterKind::HoldingRegisters, &readSpec, &readErr,
+                              /*allowWrite=*/false),
+             qPrintable(QString("只读模式只该挡写,读不该受影响:「%1」").arg(readErr)));
+    QCOMPARE(readSpec.count, 2);
+
+    // 不传这个参数 = 行为与以前一样(写照常)
+    RequestSpec w2;
+    QString e2;
+    QVERIFY(parseRequestSpec("1", "10", "7", false, RegisterKind::HoldingRegisters, &w2, &e2));
 }
 
 QTEST_GUILESS_MAIN(tst_ModbusRequestParser)

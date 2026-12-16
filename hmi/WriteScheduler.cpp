@@ -142,6 +142,11 @@ void WriteScheduler::onTick() {
 
     if (!provider_) return;   // 没装配 provider(单测/未装配),什么都不写
 
+    // ★ 2026-12-16:现场只读模式 —— 一帧写都不发。
+    //   变量的 dirty 标记【不清】:它记的是"本地值还没送到 PLC",这个事实没有变,
+    //   只是这一版程序不负责送。
+    if (!writesEnabled_) return;
+
     // ---- 第 1 步:把 dirty 的变量按 plcId 分桶 ----
     QHash<QString, QList<Variable*>> buckets;
     if (!varMgr_) return;

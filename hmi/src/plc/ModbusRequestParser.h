@@ -94,6 +94,10 @@ bool validateSlaveId(const QString& slaveText, int* outSlaveId, QString* errorRe
 //   isRead = true  → dataText 是"读几个"(十进制整数)
 //   isRead = false → dataText 是"写什么值"(逗号分隔的 uint16 列表)
 // 返回 false 时【一个字段都没通过】,out 不许拿去发。
+//   allowWrite = false → 【写请求一律拒】,读不受影响(现场只读模式用)。
+//     ★ 2026-12-16:调试面板在只读模式下整个藏起来了,但"藏起来"只是看不见,
+//       不等于发不出去 —— 判据放在这一层,面板被改回去或别的入口调到这个函数时,
+//       写照样出不去。
 // ---------------------------------------------------------------
 bool parseRequestSpec(const QString& slaveText,
                        const QString& addrText,
@@ -101,6 +105,7 @@ bool parseRequestSpec(const QString& slaveText,
                        bool isRead,
                        RegisterKind kind,
                        RequestSpec* out,
-                       QString* errorReason);
+                       QString* errorReason,
+                       bool allowWrite = true);
 
 } // namespace qwhmi::plc

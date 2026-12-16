@@ -220,6 +220,12 @@ QStringList buildApplicationMenu(QMenuBar* bar, QObject* receiver) {
     //   变量表就是工程文件本体的一部分,改它等于改工程。
     addItem(mData, QStringLiteral("变量配置(&C)..."),
             receiver, SLOT(onVariableConfigClicked()), Permission::EditProject, &failures);
+    // ★ 2026-12-16:导入点表 → EditProject:它往变量表里加变量,和"变量配置"改的是同一张表。
+    //   【为什么挨着变量配置放】同"导出变量表"挨着它的道理:同一个对象的两个方向。
+    //   【为什么现在才有这一项】TagImporter 从 D.7 起就有实现和 11 条测试,却一直没有入口 ——
+    //   现场想配 200 个点只能手改工程 JSON。功能"有"但对真实用户不存在。
+    addItem(mData, QStringLiteral("导入点表(&I)..."),
+            receiver, SLOT(onImportTagsClicked()), Permission::EditProject, &failures);
     // ★ 导出两项【刻意不绑】—— 这一条我犹豫过,如实写清取舍:
     //   Permission::ExportReport 确实存在,而且 Admin/Engineer 有、Operator/Viewer 没有。
     //   不绑的理由:导出【不改工程】,它只读一份已经在内存里的表,写一个 CSV 到

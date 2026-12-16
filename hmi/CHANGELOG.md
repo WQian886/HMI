@@ -126,6 +126,46 @@
 
 ## [Unreleased]
 
+### ▸ 2026-12-16
+### feat(field): 现场只读模式 `--field-mode` + 点表导入入口 + 现场部署文档
+
+★ 背景:准备把程序以【只读监控】的方式装到自家现场(不写 PLC、不承担安全功能)。
+  查代码发现两条"能往 PLC 写"的路在只读部署下仍然活着,这次把它们关掉:
+  ① 调试面板的【手工发送 / Modbus 写】绕过变量的只读保护 ——
+     它走自己的 TCP 通道和 ModbusMaster,根本不经过变量的 access 判据;
+  ② 写调度器对 ReadWrite 变量照发不误 —— 控件写回 / 报警联动 / REST / OPC UA
+     最终都只是"标脏",真正发帧的只有 `WriteScheduler::onTick`。
+
+★ 改了什么
+  · `WriteScheduler`:新增 `setWritesEnabled(bool)`,关掉后一帧写都不发
+    (所有写入口的总闸;dirty 标记不清)。
+  · `ModbusRequestParser::parseRequestSpec`:新增 `allowWrite` 参数,
+    false 时写请求一律拒(读照常),拒绝理由写明是【现场只读模式】。
+  · `hmi`:构造函数第二个参数 `fieldMode`;为 true 时调试区整个隐藏、
+    手工连接 / 发送 / Modbus 写各再拒一次、标题栏加【现场只读】。
+  · `main.cpp`:新增 `--field-mode`;`--install-autostart` 注册时带上它
+    (否则重启后自启的是可写版本,而现场没人会去看标题栏)。
+  · `MenuBuilder`:"数据"菜单新增【导入点表...】→ `hmi::onImportTagsClicked()`
+    (TagImporter 从 D.7 起就有实现和测试,一直只有实现没有入口)。
+
+★ 判据
+  · `tst_ModbusRequestParser::write_isRejected_whenWritesAreNotAllowed`
+  · `tst_WriteSchedulerMultiPlc::writesDisabled_sendsNothing_thenReenableSends`
+  · `tst_MenuBar`:菜单项 / 槽 / 权限 / 计数同步更新(18 项)
+  · 实机冒烟:`hmi.exe --field-mode --project <模板>` 起 10 秒不崩,
+    日志有"现场只读模式",工程加载成功。
+
+★ 文档与脚本
+  · `docs/现场部署/`:部署手册、点表模板、工程模板、验收清单
+  · `scripts/backup_field_data.ps1`:现场数据备份(工程文件 + 数据目录)
+
+★ 本轮实测(2026-12-16,本机)
+  全套 `ctest` **132/132**(102.40 秒)。
+  ⚠️ 构建要用 `--parallel 2`:`build_tests.ps1` 的不限并行在本机会 `C1060 堆空间不足`。
+  ⚠️ 6 个脚本类判据要在 `PYTHONUTF8=1` 下跑,否则往 GBK 管道里打 `⇒` 会崩
+     (环境问题,不是判据红)。
+  ⚠️ 本轮**未在 CI 上验过**。
+
 ### ▸ 2026-11-17
 ### fix(rest): G-41 —— 我们对外发布的 OpenAPI 文档【整份不是合法的 OpenAPI 3.0】+ 一个端点的媒体类型对不上
 

@@ -6,6 +6,7 @@
 #include "drivers/IPlcDriverProvider.h" // ★ 2b(2026-10-19):WriteScheduler 按 plcId 问它要 driver
 #include "plc/PlcConnectionManager.h"  // ★ 2b:工程里 N 台 PLC 的连接持有者 + provider 实现
 #include "plc/ModbusRequestParser.h"  // ★ G-20:调试面板输入的唯一解析处(从站号 0 = 广播,必须拒)
+#include "tag/TagImporter.h"          // ★ 2026-12-16:导点表 CSV(菜单"数据 → 导入点表")
 #include "drivers/ModbusDriver.h"  // ★ C.1:Modbus 协议 Driver
 #include "drivers/DriverFactory.h" // ★ C.1:driver 工厂
 #include "drivers/ProtocolGuard.h" // ★ C.4(2026-09-18):跨协议 UX 锁纯逻辑(可单测)
@@ -167,10 +168,16 @@ static QString alarmLevelName(AlarmLevel l) {
 //   详见 hmi.h 里同名 static 方法的注释(为什么必须是 static)。
 bool hmi::s_modalAlertsEnabledGlobally = true;
 
-hmi::hmi(QWidget *parent)
-    : QMainWindow(parent)
+hmi::hmi(QWidget *parent, bool fieldMode)
+    : QMainWindow(parent), fieldMode_(fieldMode)
 {
     ui.setupUi(this);
+
+    // ★ 2026-12-16:现场只读模式 —— 标题栏写明,让现场一眼看得出"这台是只读的"。
+    if (fieldMode_) {
+        setWindowTitle(windowTitle() + QStringLiteral(" 【现场只读】"));
+        qCInfo(hmiApp) << "[hmi] 现场只读模式:调试面板隐藏,手动写通道关闭,写调度器停发";
+    }
 
     // 输入校验:IP 正则 + 端口范围
     QRegularExpression ipRx(
@@ -533,7 +540,7 @@ hmi::hmi(QWidget *parent)
                                            ui.modbusDataEdit->text(),
                                            isRead,
                                            static_cast<qwhmi::plc::RegisterKind>(typeIdx),
-                                           &spec, &parseErr)) {
+                                           &spec, &parseErr, /*allowWrite=*/!fieldMode_)) {
             // ★ 原因要能照着改:解析层已经把"哪一项、为什么、合法范围是多少"写清楚了。
             statusBar()->showMessage(parseErr, kStatusBarMediumMs);
             return;
@@ -631,6 +638,8 @@ hmi::hmi(QWidget *parent)
     //   里统一挂 —— 两处挂意味着将来有一处会被漏掉,而漏掉的表现是
     //   "写发得出去、reply 收不回来",变量永远卡在 dirty,不报任何错。
     writeScheduler_ = new WriteScheduler(varMgr_, plcMgr_, this);
+    // ★ 2026-12-16:现场只读模式 —— 写调度器一帧写都不发(所有写入口的总闸)
+    if (fieldMode_) writeScheduler_->setWritesEnabled(false);
     writeScheduler_->start();
 
     // 阶段 5.2:报警管理器(空架子,5.3 才注册 Checker)
@@ -1033,6 +1042,12 @@ void hmi::executePendingModbus() {
 //   而且"读"和"写"两条分支的 count 语义还各写各的。
 //   现在:传进来的这份就是要发的那份,函数内部不再碰 UI。
 void hmi::executeModbus(const qwhmi::plc::RequestSpec& spec) {
+    // ★ 2026-12-16:现场只读模式 —— 发出去之前的最后一道闸。
+    //   解析层已经拒过写;这里是给"排队后连上再发"(executePendingModbus)那条路兜底。
+    if (fieldMode_ && !spec.isRead) {
+        qCWarning(hmiApp) << "[hmi] 现场只读模式:拒绝调试写请求 addr=" << spec.address;
+        return;
+    }
     QModbusReply* reply = nullptr;
 
     const bool isRead = spec.isRead;
@@ -1240,6 +1255,14 @@ void hmi::buildMenus() {
 //   设计理由(以及 P1-c 那个 takeAt 陈旧几何的真 bug)见 hmi.h 里 buildDebugPanel()
 //   的声明处,这里只讲实现。
 void hmi::buildDebugPanel() {
+    // ★ 2026-12-16:现场只读模式 —— 调试区整个不出现。
+    //   【为什么"隐藏"还不够,发送 / 连接 / Modbus 三处还要各设一道闸】
+    //   隐藏只挡"看不见";以后有人把这段改回去、或给调试区加了快捷键,
+    //   写通道就又活了。所以那三条路各自再拒一次。
+    if (fieldMode_) {
+        ui.debugTabs->setVisible(false);
+        return;
+    }
     // ---- 找 debugTabs 在 centralLayout 里的位置 ----
     //   ★ 这里找的是【一个控件】,不是摘布局。
     //     P1-c 用 takeAt() 把两个 QLayoutItem 摘给新面板 —— 摘出来的布局不会
@@ -1747,6 +1770,32 @@ void hmi::onDemoCanvasClicked() {
     demoWindow_->activateWindow();
 }
 
+// ★ 2026-12-16:导点表(CSV)。菜单项在 MenuBuilder.cpp 的"数据"里。
+void hmi::onImportTagsClicked() {
+    if (!varMgr_) return;
+    const QString path = QFileDialog::getOpenFileName(
+        this, "导入点表(CSV)", QString(),
+        "CSV 文件 (*.csv);;所有文件 (*)");
+    if (path.isEmpty()) return;   // 用户取消
+
+    const QStringList knownPlcIds = plcMgr_ ? plcMgr_->managedIds() : QStringList();
+    const auto r = qwhmi::tag::TagImporter::importFromCsv(path, varMgr_, knownPlcIds);
+
+    QString msg = QString("共 %1 行:导入 %2 个,跳过 %3 个。\n\n"
+                          "导入的变量只在内存里 —— 用「工程 → 保存工程」才会落盘。")
+                      .arg(r.total).arg(r.imported).arg(r.skipped);
+    if (!r.errors.isEmpty()) {
+        msg += QString("\n\n前 %1 条问题:\n").arg(qMin(5, r.errors.size()))
+               + r.errors.mid(0, 5).join('\n');
+    }
+    if (modalAlertsEnabled()) {
+        QMessageBox::information(this, "导入点表", msg);
+    } else {
+        // 长跑模式下不许弹模态框(没人点它,程序就永远卡在那儿)—— 同样的信息改记日志
+        qCInfo(hmiApp).noquote() << "[导入点表]" << msg;
+    }
+}
+
 void hmi::onExportVariablesClicked() {
     if (!historyRecorder_ || !historyRecorder_->isOpen()) {
         QMessageBox::warning(this, "导出失败", "HistoryRecorder 未启动,无法导出");
@@ -1839,6 +1888,11 @@ void hmi::onTimerTick()
 // 全部走 connState_ + updateUi(),不再有直接 setText/setStyleSheet
 
 void hmi::onConnectClicked() {// 用户点击连接按钮,发起 TCP 连接
+    // ★ 2026-12-16:现场只读模式 —— 手工调试通道不连(连上了就能手发任意字节)
+    if (fieldMode_) {
+        statusBar()->showMessage("现场只读模式:调试通道已禁用", kStatusBarMediumMs);
+        return;
+    }
 	QString host = ui.ipEdit->text().trimmed(); // 获取用户输入的 IP 地址,去除首尾空白
     bool ok;
 	quint16 port = ui.portEdit->text().toUShort(&ok);// 获取用户输入的端口号,转换为无符号短整数,并检查转换是否成功
@@ -1868,6 +1922,11 @@ void hmi::onDisconnectClicked() {
 }
 
 void hmi::onSendClicked() {// 发送框内容发给服务器
+    // ★ 2026-12-16:现场只读模式 —— 手工发送一律拒(它发的是任意字节,分不清是读还是写)
+    if (fieldMode_) {
+        statusBar()->showMessage("现场只读模式:调试发送已禁用", kStatusBarMediumMs);
+        return;
+    }
     // [BUG #6] 原代码(已注释):hex/fromHex/empty/send/appendRecv
     // [FIX #4] 加 prefix 区分发送/接收
     // [FIX #6] 顺序校验:空、非法 hex、未连接、send 返回值

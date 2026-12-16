@@ -157,6 +157,7 @@ public slots:
     void onPlcConfigClicked()  { fired << QStringLiteral("onPlcConfigClicked"); }
     // --- 数据 ---
     void onVariableConfigClicked(){ fired << QStringLiteral("onVariableConfigClicked"); }
+    void onImportTagsClicked()   { fired << QStringLiteral("onImportTagsClicked"); }
     void onExportVariablesClicked(){ fired << QStringLiteral("onExportVariablesClicked"); }
     void onExportAlarmsClicked()  { fired << QStringLiteral("onExportAlarmsClicked"); }
     // --- 帮助 ---
@@ -202,6 +203,7 @@ const QStringList kMenuSlotNames = {
     QStringLiteral("onDemoCanvasClicked"),
     QStringLiteral("onAlarmConfigClicked"), QStringLiteral("onAlarmSoundSettings"),
     QStringLiteral("onVariableConfigClicked"),
+    QStringLiteral("onImportTagsClicked"),
     QStringLiteral("onExportVariablesClicked"), QStringLiteral("onExportAlarmsClicked"),
     QStringLiteral("onShowCapabilities"),
 };
@@ -251,6 +253,7 @@ const GateCase kGateCases[] = {
     {"报警", "报警声音...",  kEdit, "同上"},
     // 数据:导出【刻意不绑】,理由写在 MenuBuilder.cpp 那两行注释里
     {"数据", "变量配置...",  kEdit, "变量表就是工程文件本体的一部分"},
+    {"数据", "导入点表...",  kEdit, "往变量表里加变量,和变量配置是同一张表"},
     {"数据", "导出变量表...", kUngated, "导出只读内存里的表写 CSV,不改任何东西"},
     {"数据", "导出报警表...", kUngated, "同上"},
     // 帮助
@@ -480,6 +483,7 @@ void tst_MenuBar::everyAction_reachesItsOwnSlot() {
         {"报警", "报警配置...",  "onAlarmConfigClicked"},
         {"报警", "报警声音...",  "onAlarmSoundSettings"},
         {"数据", "变量配置...",  "onVariableConfigClicked"},
+        {"数据", "导入点表...",  "onImportTagsClicked"},
         {"数据", "导出变量表...", "onExportVariablesClicked"},
         {"数据", "导出报警表...", "onExportAlarmsClicked"},
         {"帮助", "当前支持的功能", "onShowCapabilities"},
@@ -514,7 +518,7 @@ void tst_MenuBar::actionCount_matchesSlotsWired() {
     // 工程 = 2 项(没有多余的分隔符);运行 = 5 项 + 1 分隔符;其余各项全列
     static const Count kCounts[] = {
         {"工程", 2}, {"运行", 6}, {"PLC", 1}, {"画面", 3},
-        {"报警", 2}, {"数据", 3}, {"帮助", 1}
+        {"报警", 2}, {"数据", 4}, {"帮助", 1}
     };
     int total = 0;
     for (const Count& c : kCounts) {
@@ -604,11 +608,11 @@ void tst_MenuBar::missingSlot_isReportedNotSwallowed() {
     HalfReceiver half;
     const QStringList failed = qwhmi::ui::buildApplicationMenu(&m_bar, &half);
 
-    // 17 个菜单项,只有 1 个能连上 → 16 个必须被报出来,一个都不能少
-    //   ★ 加了"变量配置"之后从 15 变成 16。这是【故意】写死数字而不是
+    // 18 个菜单项,只有 1 个能连上 → 17 个必须被报出来,一个都不能少
+    //   ★ 加了"变量配置"之后从 15 变成 16,加了"导入点表"之后变成 17。这是【故意】写死数字而不是
     //     "总数 - 1"的原因:后者在有人加了菜单项却忘了接槽时会【照样绿】,
     //     而那正是这个用例存在的意义 —— 那条静默失败必须被抓住。
-    QCOMPARE(failed.size(), 16);
+    QCOMPARE(failed.size(), 17);
 
     // 报出来的内容必须【指得出是哪个菜单的哪一项、想连的是哪个槽】
     //   —— 只报一个数字("14 个没连上")的话,排查的人还得自己去猜是哪里错了。
@@ -751,10 +755,10 @@ void tst_MenuBar::hmiHeader_menuSlots_areDeclaredInsideASlotsSection() {
     while (it.hasNext()) menuSlots << it.next().captured(1);
     menuSlots.removeDuplicates();
 
-    // 17 个是当前的实数(工程2+运行5+PLC1+画面3+报警2+数据3+帮助1)。
+    // 18 个是当前的实数(工程2+运行5+PLC1+画面3+报警2+数据4+帮助1)。
     //   ★ 写死数字而不是"至少 1 个" —— 后者在解析器写坏时会红不了,
     //     而这条测试的价值全在"它真的在读那份文件"上。
-    QCOMPARE(menuSlots.size(), 17);
+    QCOMPARE(menuSlots.size(), 18);
 
     // ---- 2. 读 hmi.h,扫出所有访问说明符段 ----
     const QString hmiHeader = QStringLiteral(HMI_SRC_DIR_STRING "/hmi.h");
@@ -878,6 +882,7 @@ private slots:
     void onAlarmConfigClicked() {}
     void onAlarmSoundSettings() {}
     void onVariableConfigClicked() {}
+    void onImportTagsClicked() {}
     void onExportVariablesClicked() {}
     void onExportAlarmsClicked() {}
     void onShowCapabilities() {}
@@ -901,7 +906,7 @@ void tst_MenuBar::moc_reallyRegistersPrivateSlots() {
              "普通 private: 里的方法居然能被 indexOfSlot 查到 —— "
              "那么 moc 不生成元方法这条前提就不成立,本用例失去意义");
 
-    // 再证真:17 个菜单槽必须全部能被查到。
+    // 再证真:18 个菜单槽必须全部能被查到。
     //   ★ 逐个断言而不是只比数量 —— 少一个和全错,两种失败要能分开。
     QStringList missing;
     for (const QString& slot : kMenuSlotNames) {
@@ -1022,10 +1027,10 @@ void tst_MenuBar::everyMenuItem_declaresAPermission() {
         }
     }
 
-    // 17 项(工程2+运行5+PLC1+画面3+报警2+数据3+帮助1)。
+    // 18 项(工程2+运行5+PLC1+画面3+报警2+数据4+帮助1)。
     //   ★ 写死而不是"至少 1 个":解析器写坏时后者红不了,
     //     而这条测试的全部价值就在"它真的读到了那份文件"。
-    QCOMPARE(itemCount, 17);
+    QCOMPARE(itemCount, 18);
     QVERIFY2(problems.isEmpty(),
              qPrintable(QStringLiteral(
                  "这些菜单项没表态权限(加一项却忘了写【绑什么 / 刻意不绑】,"
