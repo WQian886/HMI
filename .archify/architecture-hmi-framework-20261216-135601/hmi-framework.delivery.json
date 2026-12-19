@@ -1,0 +1,17 @@
+{
+  "schemaVersion": 1,
+  "receiptId": "945648cc-3b21-4002-948c-2694b8418a4a",
+  "status": "current",
+  "command": "deliver",
+  "type": "architecture",
+  "input": "E:\\qianwie\\hmi\\.archify\\architecture-hmi-framework-20261216-135601\\candidate.json",
+  "output": "E:\\qianwie\\hmi\\.archify\\architecture-hmi-framework-20261216-135601\\hmi-framework.html",
+  "specification": {
+    "sha256": "8f3754a6306e57eb1a388d402deffda5f72ccf7ac1d026d5191f3045b97c75ca",
+    "bytes": 9483
+  },
+  "artifact": {
+    "sha256": "42ea7c44a2081c4449ea210e225cf5162d2830b819ff952e66423a2f6b9c9217",
+    "bytes": 986579
+  }
+}

@@ -1,0 +1,139 @@
+{
+  "schema_version": 1,
+  "diagram_type": "architecture",
+  "meta": {
+    "title": "HMI 整体框架（Qt 工业人机界面）",
+    "locale": "zh-CN",
+    "output": ".archify/architecture-hmi-framework-20261216-135601/hmi-framework.html",
+    "quality_profile": "showcase",
+    "repository": {
+      "url": "https://github.com/WQian886/HMI.git",
+      "provider": "github",
+      "link_mode": "local-only",
+      "revision": "2010db05679523ed32cbf14b910613c46d44ea3d"
+    }
+  },
+  "layout": { "mode": "auto" },
+  "components": [
+    { "id": "plc", "type": "external", "label": "PLC 从站", "sublabel": "Modbus TCP · 保持寄存器",
+      "sources": [ { "path": "hmi/default.json", "line": 32, "end_line": 41 } ] },
+    { "id": "tcp", "type": "backend", "label": "TcpClient", "sublabel": "传输：连接 / 超时 / 重连",
+      "sources": [ { "path": "hmi/TcpClient.h", "line": 12, "end_line": 16 } ] },
+    { "id": "modbus", "type": "backend", "label": "ModbusMaster", "sublabel": "协议：组帧 / 解析 / 超时扫描",
+      "sources": [
+        { "path": "hmi/ModbusMaster.h", "line": 32, "end_line": 35 },
+        { "path": "hmi/src/drivers/ModbusDriver.cpp", "line": 68, "end_line": 68 }
+      ] },
+    { "id": "connmgr", "type": "backend", "label": "PlcConnectionManager", "sublabel": "多 PLC：按 plcId 管 driver",
+      "sources": [ { "path": "hmi/src/plc/PlcConnectionManager.h", "line": 65, "end_line": 70 } ] },
+    { "id": "poll", "type": "backend", "label": "PollScheduler", "sublabel": "100ms tick · 按 plcId 分组",
+      "sources": [ { "path": "hmi/PollScheduler.cpp", "line": 291, "end_line": 300 } ] },
+    { "id": "vars", "type": "backend", "label": "Variable / VariableManager", "sublabel": "值 · 质量 · 死区 · 脏标记",
+      "sources": [
+        { "path": "hmi/Variable.h", "line": 14, "end_line": 19 },
+        { "path": "hmi/VariableManager.h", "line": 11, "end_line": 16 }
+      ] },
+    { "id": "widgets", "type": "frontend", "label": "控件库 + 运行时画布", "sublabel": "ControlBase · 22 个控件",
+      "sources": [
+        { "path": "hmi/src/widgets/base/ControlBase.h", "line": 41, "end_line": 46 },
+        { "path": "hmi/src/editor/RuntimeCanvas.h", "line": 49, "end_line": 54 }
+      ] },
+    { "id": "alarmcheck", "type": "backend", "label": "ThresholdAlarmChecker", "sublabel": "阈值 + 最小持续时间",
+      "sources": [ { "path": "hmi/ThresholdAlarmChecker.h", "line": 23, "end_line": 28 } ] },
+    { "id": "alarmmgr", "type": "backend", "label": "AlarmManager", "sublabel": "触发 / 确认 / 恢复",
+      "sources": [ { "path": "hmi/AlarmManager.h", "line": 14, "end_line": 18 } ] },
+    { "id": "history", "type": "database", "label": "历史库 SQLite", "sublabel": "history.db · 历史 + 报警记录",
+      "sources": [ { "path": "hmi/src/history/HistoryRecorder.cpp", "line": 366, "end_line": 374 } ] },
+    { "id": "datadir", "type": "database", "label": "数据目录", "sublabel": "%LOCALAPPDATA%\\QianWei\\HMI",
+      "sources": [ { "path": "hmi/src/util/Paths.h", "line": 42, "end_line": 55 } ] },
+    { "id": "writegate", "type": "security", "label": "写闸 writeVariable", "sublabel": "六道闸 · 通过即标脏",
+      "sources": [
+        { "path": "hmi/src/plc/VariableWriteRequest.h", "line": 95, "end_line": 99 },
+        { "path": "hmi/src/plc/VariableWriteRequest.cpp", "line": 87, "end_line": 91 }
+      ] },
+    { "id": "writesched", "type": "backend", "label": "WriteScheduler", "sublabel": "只发 脏 + 可读写",
+      "sources": [ { "path": "hmi/WriteScheduler.cpp", "line": 137, "end_line": 156 } ] },
+    { "id": "action", "type": "backend", "label": "报警联动", "sublabel": "ActionTemplate · 多步",
+      "sources": [
+        { "path": "hmi/src/action/ActionTemplate.h", "line": 150, "end_line": 161 },
+        { "path": "hmi/ActionManager.cpp", "line": 242, "end_line": 243 }
+      ] },
+    { "id": "hmi", "type": "frontend", "label": "主窗口 hmi", "sublabel": "状态机 · 菜单 · 接线",
+      "sources": [
+        { "path": "hmi/hmi.cpp", "line": 620, "end_line": 646 },
+        { "path": "hmi/hmi.cpp", "line": 686, "end_line": 687 },
+        { "path": "hmi/main.cpp", "line": 444, "end_line": 444 }
+      ] },
+    { "id": "auth", "type": "security", "label": "用户 / 权限 / 审计", "sublabel": "UserManager · Permission · AuditLog",
+      "sources": [
+        { "path": "hmi/src/auth/UserManager.h", "line": 28, "end_line": 32 },
+        { "path": "hmi/main.cpp", "line": 271, "end_line": 271 },
+        { "path": "hmi/src/auth/UserStore.cpp", "line": 25, "end_line": 25 }
+      ] },
+    { "id": "project", "type": "database", "label": "工程文件 *.json", "sublabel": "Project · JsonSerializer · schema 迁移",
+      "sources": [ { "path": "hmi/Project.h", "line": 34, "end_line": 39 } ] },
+    { "id": "editor", "type": "frontend", "label": "画面编辑器", "sublabel": "WYSIWYG · 属性面板 · Undo",
+      "sources": [ { "path": "hmi/src/editor/EditorMainWindow.h", "line": 42, "end_line": 47 } ] },
+    { "id": "remote", "type": "backend", "label": "REST API + OPC UA Server", "sublabel": "127.0.0.1:8080 / :4840",
+      "sources": [
+        { "path": "hmi/src/rest/RestServer.cpp", "line": 112, "end_line": 114 },
+        { "path": "hmi/main.cpp", "line": 575, "end_line": 582 },
+        { "path": "hmi/main.cpp", "line": 623, "end_line": 624 }
+      ] },
+    { "id": "client", "type": "external", "label": "远程客户端", "sublabel": "HTTP / OPC UA 客户端" }
+  ],
+  "boundaries": [
+    { "kind": "region", "label": "hmi.exe（单进程 · 主线程 · 层间只靠 Qt 信号槽）",
+      "wraps": ["tcp", "modbus", "connmgr", "poll", "vars", "widgets", "alarmcheck", "alarmmgr", "history", "datadir", "writegate", "writesched", "action", "hmi", "auth", "project", "editor", "remote"] }
+  ],
+  "connections": [
+    { "id": "poll-read", "from": "poll", "to": "modbus", "label": "读请求 FC03", "variant": "emphasis" },
+    { "id": "modbus-frame", "from": "modbus", "to": "tcp", "label": "组帧 / 解析" },
+    { "id": "tcp-request", "from": "tcp", "to": "plc", "label": "Modbus TCP 请求" },
+    { "id": "plc-response", "from": "plc", "to": "tcp", "label": "响应" },
+    { "id": "conn-poll", "from": "connmgr", "to": "poll", "label": "driverAdded" },
+    { "id": "conn-write", "from": "connmgr", "to": "writesched", "label": "driverFor(plcId)" },
+    { "id": "hmi-plc-config", "from": "hmi", "to": "connmgr", "label": "PLC 配置" },
+    { "id": "poll-vars", "from": "poll", "to": "vars", "label": "setValue + quality", "variant": "emphasis" },
+    { "id": "vars-widgets", "from": "vars", "to": "widgets", "label": "valueChanged" },
+    { "id": "vars-alarm", "from": "vars", "to": "alarmcheck", "label": "rawRead" },
+    { "id": "vars-history", "from": "vars", "to": "history", "label": "valueChanged → 落库" },
+    { "id": "check-alarm", "from": "alarmcheck", "to": "alarmmgr", "label": "触发 / 恢复" },
+    { "id": "alarm-hmi", "from": "alarmmgr", "to": "hmi", "label": "alarmTriggered" },
+    { "id": "alarm-action", "from": "alarmmgr", "to": "action", "label": "触发联动" },
+    { "id": "action-vars", "from": "action", "to": "vars", "label": "setValue + 标脏（不经写闸）" },
+    { "id": "widgets-gate", "from": "widgets", "to": "writegate", "label": "控件写回" },
+    { "id": "remote-gate", "from": "remote", "to": "writegate", "label": "远程写" },
+    { "id": "gate-sched", "from": "writegate", "to": "writesched", "label": "markDirty" },
+    { "id": "write-modbus", "from": "writesched", "to": "modbus", "label": "写请求 FC06 / FC16" },
+    { "id": "hmi-widgets", "from": "hmi", "to": "widgets", "label": "Binding 绑定" },
+    { "id": "hmi-project", "from": "hmi", "to": "project", "label": "打开 / 保存" },
+    { "id": "project-vars", "from": "project", "to": "vars", "label": "加载变量表" },
+    { "id": "editor-project", "from": "editor", "to": "project", "label": "保存画面" },
+    { "id": "auth-hmi", "from": "auth", "to": "hmi", "label": "登录 / 按权限置灰" },
+    { "id": "auth-gate", "from": "auth", "to": "writegate", "label": "角色权限" },
+    { "id": "auth-datadir", "from": "auth", "to": "datadir", "label": "users.json / 审计日志" },
+    { "id": "history-datadir", "from": "history", "to": "datadir", "label": "history.db" },
+    { "id": "client-remote", "from": "client", "to": "remote", "label": "HTTP / OPC UA" },
+    { "id": "remote-vars", "from": "remote", "to": "vars", "label": "读点位" }
+  ],
+  "cards": [
+    { "dot": "cyan", "title": "读通路", "items": [
+      "PLC → TcpClient → ModbusMaster → PollScheduler → Variable",
+      "再由 valueChanged / rawRead 分发给控件、报警、历史"
+    ] },
+    { "dot": "emerald", "title": "写通路", "items": [
+      "控件 / REST / OPC UA → 写闸（六道闸）→ 标脏 → WriteScheduler",
+      "WriteScheduler 只发「脏 + 可读写」的变量"
+    ] },
+    { "dot": "amber", "title": "绕过写闸的两条路", "items": [
+      "报警联动直接 setValue + 标脏（ActionManager.cpp:243）",
+      "调试面板的手动发送 / Modbus 写走独立通道",
+      "--field-mode 现场只读模式把这两条和写调度器一起关掉"
+    ] },
+    { "dot": "rose", "title": "进程模型", "items": [
+      "单进程、主线程；层间只靠 Qt 信号槽",
+      "main.cpp 负责启动顺序，hmi.cpp 负责接线"
+    ] }
+  ]
+}
